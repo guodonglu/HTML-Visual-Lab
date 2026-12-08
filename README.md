@@ -1,11 +1,11 @@
-# HTML 3D 交互建模工坊 (HTML3D-Modeling)
+# HTML 视觉工坊 (HTML-Visual-Lab)
 
-[![Deploy to GitHub Pages](https://github.com/guodonglu/HTML3D-Modeling/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/guodonglu/HTML3D-Modeling/actions/workflows/deploy-pages.yml)
-[![GitHub Pages](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-blue.svg)](https://guodonglu.github.io/HTML3D-Modeling/)
+[![Deploy to GitHub Pages](https://github.com/guodonglu/HTML-Visual-Lab/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/guodonglu/HTML-Visual-Lab/actions/workflows/deploy-pages.yml)
+[![GitHub Pages](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-blue.svg)](https://guodonglu.github.io/HTML-Visual-Lab/)
 [![Three.js](https://img.shields.io/badge/Three.js-r128-black.svg?logo=three.js)](https://threejs.org/)
 [![Echo Hybrid Hub](https://img.shields.io/badge/Integration-Echo%20App-007AFF.svg)](https://github.com/guodonglu/macmini-hub)
 
-基于 WebGL 与 Three.js 的轻量级单文件 3D 交互结构建模工程集合，作为 **Echo** 智能中枢的自动化 3D 资源库与在线渲染服务。
+基于 WebGL / Three.js 与 Canvas 2D 的轻量级单文件交互视觉与 3D 建模工程集合，作为 **Echo** 智能中枢的自动化创意视觉与 3D 资源库及在线渲染服务。
 
 ---
 
@@ -26,8 +26,8 @@
 
 | 文件名 | 模型名称 | 技术栈 / 特色功能 | 在线实时交互 |
 | :--- | :--- | :--- | :--- |
-| [`pelican-thousand-li.html`](./pelican-thousand-li.html) | **《鹈鹕千里走单骑》水墨国画风动画短片** | 纯代码 Canvas 2D + Web Audio API 合成国风配乐<br>• 宣纸纤维肌理、五段动态古代山水与古城池演进<br>• 红嘴鹈鹕单骑持青龙偃月刀、踏板链条同步转动<br>• 过五关斩六将多兵器战斗（First Blood ~ Hexa Kill + Ace）<br>• 古城池下冰释前嫌、三鹕下车相拥与暖金祥云大团圆<br>• 零外部依赖，内置章节跳转、倍速与时间轴审阅控制 | [👉 点击观影](https://guodonglu.github.io/HTML3D-Modeling/pelican-thousand-li.html) |
-| [`shimano-mt200.html`](./shimano-mt200.html) | **禧玛诺 MT200 液压碟刹总成 3D 结构建模** | Three.js r128 + OrbitControls<br>• 0~100% 爆炸视图轴向展开<br>• 捏刹制动力与粉色矿物油流动模拟<br>• 矩形密封圈弹性剪切回位机理演示<br>• 无碟片误捏（活塞顶脱漏油故障仿真）<br>• 卡钳半透明 X-Ray 剖切油道<br>• 零件点击拾取射线检测与工程百科 | [👉 点击体验](https://guodonglu.github.io/HTML3D-Modeling/shimano-mt200.html) |
+| [`pelican-thousand-li.html`](./pelican-thousand-li.html) | **《鹈鹕千里走单骑》水墨国画风动画短片** | 纯代码 Canvas 2D + Web Audio API 合成国风配乐<br>• 宣纸纤维肌理、五段动态古代山水与古城池演进<br>• 红嘴鹈鹕单骑持青龙偃月刀、踏板链条同步转动<br>• 过五关斩六将多兵器战斗（First Blood ~ Hexa Kill + Ace）<br>• 古城池下冰释前嫌、三鹕下车相拥与暖金祥云大团圆<br>• 零外部依赖，内置章节跳转、倍速与时间轴审阅控制 | [👉 点击观影](https://guodonglu.github.io/HTML-Visual-Lab/pelican-thousand-li.html) |
+| [`shimano-mt200.html`](./shimano-mt200.html) | **禧玛诺 MT200 液压碟刹总成 3D 结构建模** | Three.js r128 + OrbitControls<br>• 0~100% 爆炸视图轴向展开<br>• 捏刹制动力与粉色矿物油流动模拟<br>• 矩形密封圈弹性剪切回位机理演示<br>• 无碟片误捏（活塞顶脱漏油故障仿真）<br>• 卡钳半透明 X-Ray 剖切油道<br>• 零件点击拾取射线检测与工程百科 | [👉 点击体验](https://guodonglu.github.io/HTML-Visual-Lab/shimano-mt200.html) |
 
 ---
 
@@ -51,6 +51,6 @@
 
 Echo 项目通过动态请求远端清单或 GitHub Contents API 自动遍历所有模型：
 
-- **清单接口 (Manifest API)**：`https://guodonglu.github.io/HTML3D-Modeling/models.json`
-- **GitHub 动态内容接口 (Live Fallback)**：`https://api.github.com/repos/guodonglu/HTML3D-Modeling/contents`
-- **单模型在线预览地址**：`https://guodonglu.github.io/HTML3D-Modeling/{filename}`
+- **清单接口 (Manifest API)**：`https://guodonglu.github.io/HTML-Visual-Lab/models.json`
+- **GitHub 动态内容接口 (Live Fallback)**：`https://api.github.com/repos/guodonglu/HTML-Visual-Lab/contents`
+- **单模型在线预览地址**：`https://guodonglu.github.io/HTML-Visual-Lab/{filename}`

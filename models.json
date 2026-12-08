@@ -1,10 +1,10 @@
 {
-  "name": "HTML3d建模",
-  "repo": "guodonglu/HTML3D-Modeling",
+  "name": "HTML 视觉工坊",
+  "repo": "guodonglu/HTML-Visual-Lab",
   "branch": "main",
-  "updatedAt": "2026-12-08T04:46:41.791Z",
-  "pagesBaseUrl": "https://guodonglu.github.io/HTML3D-Modeling/",
-  "rawBaseUrl": "https://raw.githubusercontent.com/guodonglu/HTML3D-Modeling/main/",
+  "updatedAt": "2026-12-08T04:55:25.889Z",
+  "pagesBaseUrl": "https://guodonglu.github.io/HTML-Visual-Lab/",
+  "rawBaseUrl": "https://raw.githubusercontent.com/guodonglu/HTML-Visual-Lab/main/",
   "total": 2,
   "models": [
     {
@@ -21,9 +21,10 @@
         "零依赖单文件"
       ],
       "description": "纯代码水墨国画风动画短片：红嘴鹈鹕单骑持青龙偃月刀，过五关斩六将，古城池下冰释前嫌、三鹕拥抱大团圆。内置 Web Audio API 合成中国风五声音阶配乐与互动时间轴。",
+      "instructions": "轻触画面或右上角开启国风配乐 · 支持章节跳转、进度条拖动、暂停及 0.5x~1.5x 倍速",
       "path": "pelican-thousand-li.html",
-      "previewUrl": "https://guodonglu.github.io/HTML3D-Modeling/pelican-thousand-li.html",
-      "rawUrl": "https://raw.githubusercontent.com/guodonglu/HTML3D-Modeling/main/pelican-thousand-li.html",
+      "previewUrl": "https://guodonglu.github.io/HTML-Visual-Lab/pelican-thousand-li.html",
+      "rawUrl": "https://raw.githubusercontent.com/guodonglu/HTML-Visual-Lab/main/pelican-thousand-li.html",
       "author": "guodonglu",
       "createdAt": "2026-12-08"
     },
@@ -42,9 +43,10 @@
         "运动学模拟"
       ],
       "description": "高精度 3D 结构拆解、运动学模拟与液压故障演示。支持爆炸视图无级滑动、捏刹制动力传导、X-Ray透视剖切、脱出漏油模拟及各零部件工程百科交互拾取。",
+      "instructions": "单指滑动旋转视角 · 双指捏合缩放 · 拖拽滑块查看 0~100% 爆炸视图与捏刹动作",
       "path": "shimano-mt200.html",
-      "previewUrl": "https://guodonglu.github.io/HTML3D-Modeling/shimano-mt200.html",
-      "rawUrl": "https://raw.githubusercontent.com/guodonglu/HTML3D-Modeling/main/shimano-mt200.html",
+      "previewUrl": "https://guodonglu.github.io/HTML-Visual-Lab/shimano-mt200.html",
+      "rawUrl": "https://raw.githubusercontent.com/guodonglu/HTML-Visual-Lab/main/shimano-mt200.html",
       "author": "guodonglu",
       "createdAt": "2026-11-22"
     }

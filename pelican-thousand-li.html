@@ -75,6 +75,8 @@
       letter-spacing: 0.04em;
       color: var(--ink);
       cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
       transition: transform 0.16s ease, opacity 0.2s ease, background 0.2s ease;
     }
 
@@ -197,6 +199,7 @@
       color: var(--ink-soft);
       min-width: 74px;
       text-align: right;
+      white-space: nowrap;
       flex-shrink: 0;
     }
 
@@ -253,6 +256,8 @@
       color: var(--ink);
       font-family: inherit;
       font-size: 11.5px;
+      white-space: nowrap;
+      flex-shrink: 0;
       cursor: pointer;
       transition: transform 0.12s ease, background 0.15s ease;
     }
@@ -308,10 +313,16 @@
       pointer-events: auto;
     }
 
-    @media (max-height: 460px) {
+    @media (max-width: 520px), (max-height: 540px) {
+      .controls-wrap {
+        left: 8px;
+        right: 8px;
+        bottom: max(8px, env(safe-area-inset-bottom));
+      }
       .controls-panel {
-        padding: 6px 9px;
+        padding: 6px 9px 7px;
         gap: 4px;
+        border-radius: 12px;
       }
       .chapters-row {
         gap: 4px;
@@ -320,10 +331,43 @@
         font-size: 10.5px;
         padding: 2px 7px;
       }
+      .scrubber-row {
+        gap: 6px;
+      }
+      .time-label {
+        min-width: 68px;
+        font-size: 10.5px;
+      }
+      .actions-row {
+        gap: 4px;
+      }
+      .btn-group {
+        gap: 4px;
+      }
       .ctrl-btn {
-        height: 25px;
+        height: 26px;
         padding: 0 7px;
         font-size: 11px;
+        gap: 3px;
+      }
+      .ctrl-btn svg {
+        width: 12px;
+        height: 12px;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .scene-tag {
+        display: none;
+      }
+      .top-hud {
+        top: max(8px, env(safe-area-inset-top));
+        left: 8px;
+        right: 8px;
+      }
+      .hud-pill {
+        padding: 4px 9px;
+        font-size: 11.5px;
       }
     }
   </style>
