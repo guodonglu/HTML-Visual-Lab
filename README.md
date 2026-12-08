@@ -26,6 +26,7 @@
 
 | 文件名 | 模型名称 | 技术栈 / 特色功能 | 在线实时交互 |
 | :--- | :--- | :--- | :--- |
+| [`pelican-thousand-li.html`](./pelican-thousand-li.html) | **《鹈鹕千里走单骑》水墨国画风动画短片** | 纯代码 Canvas 2D + Web Audio API 合成国风配乐<br>• 宣纸纤维肌理、五段动态古代山水与古城池演进<br>• 红嘴鹈鹕单骑持青龙偃月刀、踏板链条同步转动<br>• 过五关斩六将多兵器战斗（First Blood ~ Hexa Kill + Ace）<br>• 古城池下冰释前嫌、三鹕下车相拥与暖金祥云大团圆<br>• 零外部依赖，内置章节跳转、倍速与时间轴审阅控制 | [👉 点击观影](https://guodonglu.github.io/HTML3D-Modeling/pelican-thousand-li.html) |
 | [`shimano-mt200.html`](./shimano-mt200.html) | **禧玛诺 MT200 液压碟刹总成 3D 结构建模** | Three.js r128 + OrbitControls<br>• 0~100% 爆炸视图轴向展开<br>• 捏刹制动力与粉色矿物油流动模拟<br>• 矩形密封圈弹性剪切回位机理演示<br>• 无碟片误捏（活塞顶脱漏油故障仿真）<br>• 卡钳半透明 X-Ray 剖切油道<br>• 零件点击拾取射线检测与工程百科 | [👉 点击体验](https://guodonglu.github.io/HTML3D-Modeling/shimano-mt200.html) |
 
 ---

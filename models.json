@@ -2,11 +2,31 @@
   "name": "HTML3d建模",
   "repo": "guodonglu/HTML3D-Modeling",
   "branch": "main",
-  "updatedAt": "2026-11-22T16:14:25.185Z",
+  "updatedAt": "2026-12-08T04:43:40.823Z",
   "pagesBaseUrl": "https://guodonglu.github.io/HTML3D-Modeling/",
   "rawBaseUrl": "https://raw.githubusercontent.com/guodonglu/HTML3D-Modeling/main/",
-  "total": 1,
+  "total": 2,
   "models": [
+    {
+      "id": "pelican-thousand-li",
+      "filename": "pelican-thousand-li.html",
+      "title": "《鹈鹕千里走单骑》水墨国画风动画短片",
+      "subtitle": "水墨单骑 · 青龙偃月刀 · 过五关斩六将 · 古城冰释三鹕团圆",
+      "category": "水墨动画",
+      "tags": [
+        "水墨国画",
+        "Canvas2D",
+        "WebAudio配乐",
+        "互动短片",
+        "零依赖单文件"
+      ],
+      "description": "纯代码水墨国画风动画短片：红嘴鹈鹕单骑持青龙偃月刀，过五关斩六将，古城池下冰释前嫌、三鹕拥抱大团圆。内置 Web Audio API 合成中国风五声音阶配乐与互动时间轴。",
+      "path": "pelican-thousand-li.html",
+      "previewUrl": "https://guodonglu.github.io/HTML3D-Modeling/pelican-thousand-li.html",
+      "rawUrl": "https://raw.githubusercontent.com/guodonglu/HTML3D-Modeling/main/pelican-thousand-li.html",
+      "author": "guodonglu",
+      "createdAt": "2026-12-08"
+    },
     {
       "id": "shimano-mt200",
       "filename": "shimano-mt200.html",

@@ -1,0 +1,3560 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>《鹈鹕千里走单骑》水墨国画风动画短片</title>
+  <meta name="description" content="纯代码水墨国画风动画短片：红嘴鹈鹕单骑持青龙偃月刀，过五关斩六将，古城池下冰释前嫌、三鹕拥抱大团圆。内置 Web Audio API 合成中国风五声音阶配乐与互动时间轴。" />
+  <style>
+    :root {
+      --paper: #f2ead7;
+      --ink: #1a1816;
+      --ink-soft: rgba(26, 24, 22, 0.72);
+      --ink-faint: rgba(26, 24, 22, 0.14);
+      --seal: #b8332a;
+      --seal-dark: #8f221b;
+      --gold: #c89438;
+      --glass: rgba(244, 236, 217, 0.86);
+      --glass-border: rgba(45, 38, 30, 0.18);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "KaiTi", "STKaiti", Georgia, serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #stage {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: pointer;
+    }
+
+    /* 顶部极简水墨徽标与音效唤醒提示 */
+    .top-hud {
+      position: fixed;
+      top: max(10px, env(safe-area-inset-top));
+      left: 12px;
+      right: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+      z-index: 20;
+      gap: 8px;
+    }
+
+    .hud-pill {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      box-shadow: 0 3px 12px rgba(26, 24, 22, 0.08);
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      color: var(--ink);
+      cursor: pointer;
+      transition: transform 0.16s ease, opacity 0.2s ease, background 0.2s ease;
+    }
+
+    .hud-pill:active {
+      transform: scale(0.95);
+    }
+
+    .seal-dot {
+      width: 16px;
+      height: 16px;
+      border-radius: 3px;
+      background: var(--seal);
+      color: #fdf6e9;
+      font-size: 10px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+      flex-shrink: 0;
+    }
+
+    .audio-prompt {
+      background: rgba(184, 51, 42, 0.92);
+      color: #fbf3e4;
+      border-color: rgba(255, 232, 200, 0.35);
+      animation: pulseSeal 2s infinite ease-in-out;
+    }
+
+    .audio-prompt.hidden {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-6px);
+    }
+
+    @keyframes pulseSeal {
+      0%, 100% { box-shadow: 0 3px 12px rgba(184, 51, 42, 0.24); }
+      50% { box-shadow: 0 4px 18px rgba(184, 51, 42, 0.52); }
+    }
+
+    /* 底部朱印水墨控制栏 */
+    .controls-wrap {
+      position: fixed;
+      left: 10px;
+      right: 10px;
+      bottom: max(10px, env(safe-area-inset-bottom));
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      pointer-events: none;
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease;
+    }
+
+    .controls-wrap.collapsed {
+      transform: translateY(calc(100% + 16px));
+      opacity: 0;
+    }
+
+    .controls-panel {
+      pointer-events: auto;
+      width: min(760px, 100%);
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      border-radius: 14px;
+      padding: 8px 11px 9px;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 8px 28px rgba(24, 20, 14, 0.14);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .chapters-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+      padding-bottom: 1px;
+    }
+
+    .chapters-row::-webkit-scrollbar {
+      display: none;
+    }
+
+    .chapter-btn {
+      flex-shrink: 0;
+      border: 1px solid rgba(26, 24, 22, 0.14);
+      background: rgba(255, 252, 244, 0.52);
+      color: var(--ink-soft);
+      font-family: inherit;
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      white-space: nowrap;
+    }
+
+    .chapter-btn.active {
+      background: var(--seal);
+      color: #fdf6e9;
+      border-color: var(--seal-dark);
+      font-weight: 600;
+      box-shadow: 0 2px 6px rgba(184, 51, 42, 0.25);
+    }
+
+    .scrubber-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .time-label {
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-soft);
+      min-width: 74px;
+      text-align: right;
+      flex-shrink: 0;
+    }
+
+    input[type="range"].ink-range {
+      -webkit-appearance: none;
+      appearance: none;
+      flex: 1;
+      height: 18px;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    input[type="range"].ink-range::-webkit-slider-runnable-track {
+      height: 4px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgba(184, 51, 42, 0.78) var(--prog, 0%), rgba(26, 24, 22, 0.16) var(--prog, 0%));
+    }
+
+    input[type="range"].ink-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 13px;
+      height: 13px;
+      margin-top: -4.5px;
+      border-radius: 3px;
+      background: var(--seal);
+      border: 1.5px solid #fbf4e6;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+      transform: rotate(45deg);
+    }
+
+    .actions-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .btn-group {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .ctrl-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 8px;
+      border: 1px solid rgba(26, 24, 22, 0.15);
+      background: rgba(255, 252, 244, 0.65);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 11.5px;
+      cursor: pointer;
+      transition: transform 0.12s ease, background 0.15s ease;
+    }
+
+    .ctrl-btn:active {
+      transform: scale(0.94);
+    }
+
+    .ctrl-btn.primary {
+      background: var(--ink);
+      color: #f6efe0;
+      border-color: var(--ink);
+    }
+
+    .ctrl-btn.seal {
+      background: rgba(184, 51, 42, 0.12);
+      color: var(--seal-dark);
+      border-color: rgba(184, 51, 42, 0.32);
+      font-weight: 600;
+    }
+
+    .ctrl-btn svg {
+      width: 13px;
+      height: 13px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .scene-tag {
+      font-size: 11px;
+      color: var(--ink-soft);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 44vw;
+    }
+
+    .show-ui-fab {
+      position: fixed;
+      right: 12px;
+      bottom: max(12px, env(safe-area-inset-bottom));
+      z-index: 25;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+
+    .show-ui-fab.visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    @media (max-height: 460px) {
+      .controls-panel {
+        padding: 6px 9px;
+        gap: 4px;
+      }
+      .chapters-row {
+        gap: 4px;
+      }
+      .chapter-btn {
+        font-size: 10.5px;
+        padding: 2px 7px;
+      }
+      .ctrl-btn {
+        height: 25px;
+        padding: 0 7px;
+        font-size: 11px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage" aria-label="鹈鹕千里走单骑水墨国画动画"></canvas>
+
+  <div class="top-hud">
+    <div class="hud-pill" id="titleBadge" title="点击隐藏/显示控制栏">
+      <span class="seal-dot">骑</span>
+      <span>鹈鹕千里走单骑</span>
+    </div>
+    <button type="button" class="hud-pill audio-prompt" id="audioPrompt">
+      <span id="audioPromptIcon">♪</span>
+      <span id="audioPromptText">点击开启国风配乐</span>
+    </button>
+  </div>
+
+  <button type="button" class="hud-pill show-ui-fab" id="showUiFab">展开画卷栏</button>
+
+  <div class="controls-wrap" id="controlsWrap">
+    <div class="controls-panel">
+      <div class="chapters-row" id="chaptersRow"></div>
+      <div class="scrubber-row">
+        <input type="range" class="ink-range" id="scrubber" min="0" max="106" step="0.05" value="0" aria-label="动画进度" />
+        <span class="time-label" id="timeLabel">00:00 / 01:46</span>
+      </div>
+      <div class="actions-row">
+        <div class="btn-group">
+          <button type="button" class="ctrl-btn primary" id="playBtn" aria-label="播放或暂停">
+            <svg id="playIcon" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+            <span id="playText">暂停</span>
+          </button>
+          <button type="button" class="ctrl-btn" id="replayBtn" title="重播">
+            <svg viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+            <span>重播</span>
+          </button>
+          <button type="button" class="ctrl-btn seal" id="muteBtn" title="静音切换">
+            <svg id="muteIcon" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            <span id="muteText">配乐</span>
+          </button>
+          <button type="button" class="ctrl-btn" id="speedBtn" title="倍速">1.0x</button>
+        </div>
+        <span class="scene-tag" id="sceneTag">序幕 · 单骑出征</span>
+        <button type="button" class="ctrl-btn" id="hideUiBtn" title="收起控制栏">收起</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const DURATION = 106;
+
+      // 严禁任何具体人名：全部采用水墨意象与武学招式命名
+      const CHAPTERS = [
+        { id: 'prologue', label: '序幕', time: 0.0, title: '序幕 · 单骑出征', mood: 'march' },
+        { id: 'wave1', label: '一关', time: 12.0, title: '第一关 · 初试锋芒', mood: 'battle' },
+        { id: 'wave2', label: '二关', time: 22.0, title: '第二关 · 双雄并斩', mood: 'battle' },
+        { id: 'wave3', label: '三关', time: 36.0, title: '第三关 · 力劈重斧', mood: 'battle' },
+        { id: 'wave4', label: '四关', time: 48.0, title: '第四关 · 残影破鞭', mood: 'battle' },
+        { id: 'wave5', label: '五关', time: 60.0, title: '第五关 · 月下画戟', mood: 'battle' },
+        { id: 'gate', label: '城下', time: 74.0, title: '古城池 · 冰释救危', mood: 'tension' },
+        { id: 'finale', label: '团圆', time: 90.0, title: '归途 · 三鹕同心', mood: 'reunion' }
+      ];
+
+      // 关键击杀与剧场事件时间戳（用于 BGM 音效同步与确定性粒子计算）
+      const CLASH_EVENTS = [
+        { t: 16.7, type: 'clash', intensity: 0.9 },
+        { t: 17.6, type: 'kill', intensity: 1.0, banner: 'First Blood', gong: true },
+        { t: 26.6, type: 'clash', intensity: 0.85 },
+        { t: 27.3, type: 'kill', intensity: 1.0, banner: 'Double Kill', gong: false },
+        { t: 29.2, type: 'clash', intensity: 1.0 },
+        { t: 29.9, type: 'kill', intensity: 1.15, banner: 'Triple Kill', gong: true },
+        { t: 41.0, type: 'heavyClash', intensity: 1.3 },
+        { t: 42.6, type: 'kill', intensity: 1.25, banner: 'Quadra Kill', gong: true },
+        { t: 52.8, type: 'clash', intensity: 0.9 },
+        { t: 54.4, type: 'kill', intensity: 1.15, banner: 'Penta Kill', gong: true },
+        { t: 65.5, type: 'clash', intensity: 1.05 },
+        { t: 67.3, type: 'moonSlash', intensity: 1.4, banner: 'Hexa Kill', gong: true },
+        { t: 86.2, type: 'kill', intensity: 1.2, banner: 'Ace', gong: true },
+        { t: 95.5, type: 'chime', intensity: 0.8 }
+      ];
+
+      // =========================================================================
+      // 工具函数与确定性伪随机
+      // =========================================================================
+      function clamp(v, min, max) {
+        return v < min ? min : v > max ? max : v;
+      }
+
+      function lerp(a, b, t) {
+        return a + (b - a) * t;
+      }
+
+      function smoothstep(edge0, edge1, x) {
+        const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+        return t * t * (3 - 2 * t);
+      }
+
+      function easeOutCubic(t) {
+        const u = 1 - clamp(t, 0, 1);
+        return 1 - u * u * u;
+      }
+
+      function easeOutBack(t) {
+        const c1 = 1.70158;
+        const c3 = c1 + 1;
+        const u = clamp(t, 0, 1) - 1;
+        return 1 + c3 * u * u * u + c1 * u * u;
+      }
+
+      function hash(seed, idx = 0) {
+        const x = Math.sin(seed * 127.1 + idx * 311.7) * 43758.5453123;
+        return x - Math.floor(x);
+      }
+
+      function formatTime(sec) {
+        const s = Math.max(0, Math.floor(sec));
+        const mm = String(Math.floor(s / 60)).padStart(2, '0');
+        const ss = String(s % 60).padStart(2, '0');
+        return `${mm}:${ss}`;
+      }
+
+      function getChapterAt(t) {
+        let current = CHAPTERS[0];
+        for (let i = 0; i < CHAPTERS.length; i++) {
+          if (t >= CHAPTERS[i].time) current = CHAPTERS[i];
+        }
+        return current;
+      }
+
+      // =========================================================================
+      // Web Audio API 自制中国风五声音阶配乐与刀剑音效引擎
+      // =========================================================================
+      class ChineseInkAudioEngine {
+        constructor() {
+          this.ctx = null;
+          this.masterGain = null;
+          this.bgmGain = null;
+          this.sfxGain = null;
+          this.noiseBuffer = null;
+          this.unlocked = false;
+          this.muted = false;
+          this.stepIndex = 0;
+          this.lastStepWall = 0;
+          this.lastTriggeredEventIdx = -1;
+          this.lastTimelineTime = 0;
+        }
+
+        ensureContext() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return false;
+            this.ctx = new AudioCtx();
+            this.masterGain = this.ctx.createGain();
+            this.masterGain.gain.value = this.muted ? 0 : 0.78;
+            this.masterGain.connect(this.ctx.destination);
+
+            this.bgmGain = this.ctx.createGain();
+            this.bgmGain.gain.value = 0.62;
+            this.bgmGain.connect(this.masterGain);
+
+            this.sfxGain = this.ctx.createGain();
+            this.sfxGain.gain.value = 0.85;
+            this.sfxGain.connect(this.masterGain);
+
+            // 预生成白噪声缓冲区用于风声、刀气与锣鼓瞬态
+            const len = this.ctx.sampleRate * 2;
+            const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+            const data = buf.getChannelData(0);
+            for (let i = 0; i < len; i++) {
+              data[i] = Math.random() * 2 - 1;
+            }
+            this.noiseBuffer = buf;
+          }
+          return true;
+        }
+
+        async unlock() {
+          if (!this.ensureContext()) return false;
+          if (this.ctx.state === 'suspended') {
+            try {
+              await this.ctx.resume();
+            } catch (e) {
+              return false;
+            }
+          }
+          this.unlocked = this.ctx.state === 'running';
+          return this.unlocked;
+        }
+
+        setMuted(muted) {
+          this.muted = !!muted;
+          if (this.masterGain && this.ctx) {
+            this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.78, this.ctx.currentTime, 0.04);
+          }
+        }
+
+        resetEventsForTime(t) {
+          this.lastTimelineTime = t;
+          this.lastTriggeredEventIdx = -1;
+          for (let i = 0; i < CLASH_EVENTS.length; i++) {
+            if (CLASH_EVENTS[i].t <= t) {
+              this.lastTriggeredEventIdx = i;
+            }
+          }
+        }
+
+        // 古筝 / 琵琶五声音阶弹拨合成
+        playPluck(freq, time, dur = 1.2, vol = 0.22, bright = 1.0) {
+          if (!this.unlocked || this.muted || !this.ctx) return;
+          const ctx = this.ctx;
+          const osc1 = ctx.createOscillator();
+          const osc2 = ctx.createOscillator();
+          const filter = ctx.createBiquadFilter();
+          const gain = ctx.createGain();
+
+          osc1.type = 'triangle';
+          osc1.frequency.setValueAtTime(freq, time);
+          osc2.type = 'sine';
+          osc2.frequency.setValueAtTime(freq * 2, time);
+
+          // 轻微揉弦滑音
+          osc1.frequency.exponentialRampToValueAtTime(freq * 1.003, time + 0.08);
+          osc1.frequency.exponentialRampToValueAtTime(freq, time + 0.28);
+
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(2600 * bright, time);
+          filter.frequency.exponentialRampToValueAtTime(420, time + dur * 0.85);
+
+          gain.gain.setValueAtTime(0.0001, time);
+          gain.gain.linearRampToValueAtTime(vol, time + 0.012);
+          gain.gain.exponentialRampToValueAtTime(0.0008, time + dur);
+
+          osc1.connect(filter);
+          osc2.connect(filter);
+          filter.connect(gain);
+          gain.connect(this.bgmGain);
+
+          osc1.start(time);
+          osc2.start(time);
+          osc1.stop(time + dur + 0.05);
+          osc2.stop(time + dur + 0.05);
+        }
+
+        // 二胡拉弦合成（鼻音共振峰 + 柔美颤音）
+        playErhu(freq, time, dur = 1.1, vol = 0.14) {
+          if (!this.unlocked || this.muted || !this.ctx) return;
+          const ctx = this.ctx;
+          const osc = ctx.createOscillator();
+          const lfo = ctx.createOscillator();
+          const lfoGain = ctx.createGain();
+          const formant = ctx.createBiquadFilter();
+          const lowpass = ctx.createBiquadFilter();
+          const gain = ctx.createGain();
+
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(freq * 0.96, time);
+          osc.frequency.exponentialRampToValueAtTime(freq, time + 0.09);
+
+          lfo.type = 'sine';
+          lfo.frequency.setValueAtTime(5.4, time);
+          lfoGain.gain.setValueAtTime(freq * 0.011, time);
+          lfo.connect(lfoGain);
+          lfoGain.connect(osc.frequency);
+
+          formant.type = 'bandpass';
+          formant.frequency.setValueAtTime(980, time);
+          formant.Q.setValueAtTime(2.4, time);
+
+          lowpass.type = 'lowpass';
+          lowpass.frequency.setValueAtTime(2400, time);
+
+          gain.gain.setValueAtTime(0.0001, time);
+          gain.gain.linearRampToValueAtTime(vol, time + 0.14);
+          gain.gain.setValueAtTime(vol * 0.86, time + dur * 0.65);
+          gain.gain.exponentialRampToValueAtTime(0.0008, time + dur);
+
+          osc.connect(formant);
+          formant.connect(lowpass);
+          lowpass.connect(gain);
+          gain.connect(this.bgmGain);
+
+          osc.start(time);
+          lfo.start(time);
+          osc.stop(time + dur + 0.05);
+          lfo.stop(time + dur + 0.05);
+        }
+
+        // 战鼓合成
+        playDrum(time, power = 1.0) {
+          if (!this.unlocked || this.muted || !this.ctx) return;
+          const ctx = this.ctx;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(125 * (0.9 + power * 0.15), time);
+          osc.frequency.exponentialRampToValueAtTime(42, time + 0.24);
+
+          gain.gain.setValueAtTime(0.001, time);
+          gain.gain.linearRampToValueAtTime(0.32 * power, time + 0.012);
+          gain.gain.exponentialRampToValueAtTime(0.0008, time + 0.34);
+
+          osc.connect(gain);
+          gain.connect(this.bgmGain);
+          osc.start(time);
+          osc.stop(time + 0.38);
+
+          // 鼓槌木击声
+          if (this.noiseBuffer) {
+            const src = ctx.createBufferSource();
+            src.buffer = this.noiseBuffer;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.setValueAtTime(320, time);
+            const ng = ctx.createGain();
+            ng.gain.setValueAtTime(0.14 * power, time);
+            ng.gain.exponentialRampToValueAtTime(0.001, time + 0.07);
+            src.connect(bp);
+            bp.connect(ng);
+            ng.connect(this.bgmGain);
+            src.start(time);
+            src.stop(time + 0.08);
+          }
+        }
+
+        // 铜锣合成
+        playGong(intensity = 1.0) {
+          if (!this.unlocked || this.muted || !this.ctx) return;
+          const ctx = this.ctx;
+          const now = ctx.currentTime;
+          const base = 118;
+          const ratios = [1, 1.41, 1.87, 2.48, 3.16];
+          ratios.forEach((r, idx) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
+            osc.frequency.setValueAtTime(base * r, now);
+            osc.frequency.exponentialRampToValueAtTime(base * r * 0.985, now + 1.8);
+            const amp = (0.16 / (idx + 1)) * intensity;
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(amp, now + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.0005, now + 2.1);
+            osc.connect(g);
+            g.connect(this.sfxGain);
+            osc.start(now);
+            osc.stop(now + 2.15);
+          });
+        }
+
+        // 破风刀气与金铁交鸣
+        playClash(intensity = 1.0) {
+          if (!this.unlocked || this.muted || !this.ctx) return;
+          const ctx = this.ctx;
+          const now = ctx.currentTime;
+
+          // 破风白噪
+          if (this.noiseBuffer) {
+            const src = ctx.createBufferSource();
+            src.buffer = this.noiseBuffer;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.setValueAtTime(600, now);
+            bp.frequency.exponentialRampToValueAtTime(2800, now + 0.1);
+            bp.frequency.exponentialRampToValueAtTime(420, now + 0.28);
+            bp.Q.value = 1.8;
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(0.32 * intensity, now + 0.03);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+            src.connect(bp);
+            bp.connect(g);
+            g.connect(this.sfxGain);
+            src.start(now);
+            src.stop(now + 0.35);
+          }
+
+          // 金铁交击高频余韵
+          [1760, 2637, 3951].forEach((freq, i) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now);
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime((0.14 / (i + 1)) * intensity, now + 0.008);
+            g.gain.exponentialRampToValueAtTime(0.0005, now + 0.45);
+            osc.connect(g);
+            g.connect(this.sfxGain);
+            osc.start(now);
+            osc.stop(now + 0.48);
+          });
+        }
+
+        // 祥云团圆玉磬清音
+        playAuspiciousChime() {
+          if (!this.unlocked || this.muted || !this.ctx) return;
+          const notes = [587.33, 739.99, 880.0, 1174.66];
+          const now = this.ctx.currentTime;
+          notes.forEach((f, idx) => {
+            this.playPluck(f, now + idx * 0.14, 1.9, 0.18, 1.25);
+          });
+        }
+
+        // 按剧情节奏推进背景音乐与事件音效
+        tick(timelineTime, isPlaying, speed) {
+          if (!isPlaying || !this.unlocked || !this.ctx) return;
+
+          // 检测剧情交锋与击杀事件
+          if (timelineTime < this.lastTimelineTime) {
+            this.resetEventsForTime(timelineTime);
+          }
+          for (let i = this.lastTriggeredEventIdx + 1; i < CLASH_EVENTS.length; i++) {
+            const ev = CLASH_EVENTS[i];
+            if (timelineTime >= ev.t && timelineTime - ev.t < 0.55) {
+              this.lastTriggeredEventIdx = i;
+              if (ev.type === 'chime') {
+                this.playAuspiciousChime();
+              } else {
+                this.playClash(ev.intensity);
+                if (ev.gong) this.playGong(ev.intensity * 0.85);
+              }
+            }
+          }
+          this.lastTimelineTime = timelineTime;
+
+          // 五声音阶 D 宫调音阶频率表: D4 E4 F#4 A4 B4 D5 E5 F#5 A5
+          const PENT = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0];
+          const chapter = getChapterAt(timelineTime);
+          const mood = chapter.mood;
+
+          const stepSec = mood === 'battle'
+            ? 0.22 / clamp(speed, 0.5, 1.5)
+            : mood === 'tension'
+              ? 0.34 / clamp(speed, 0.5, 1.5)
+              : 0.30 / clamp(speed, 0.5, 1.5);
+
+          const wallNow = performance.now() / 1000;
+          if (wallNow - this.lastStepWall < stepSec) return;
+          this.lastStepWall = wallNow;
+
+          const now = this.ctx.currentTime + 0.02;
+          const step = this.stepIndex++;
+
+          if (mood === 'march') {
+            const marchSeq = [0, 3, 5, 4, 3, 2, 0, 3, 5, 6, 7, 5, 4, 3, 1, 0];
+            const idx = marchSeq[step % marchSeq.length];
+            this.playPluck(PENT[idx], now, 1.35, 0.21, 0.9);
+            if (step % 4 === 0) this.playDrum(now, 0.55);
+            if (step % 8 === 0) this.playErhu(PENT[idx + 2] || PENT[5], now, 1.6, 0.12);
+          } else if (mood === 'battle') {
+            const bassSeq = [0, 0, 3, 0, 4, 3, 2, 0];
+            const leadSeq = [5, 7, 8, 7, 5, 6, 5, 4, 3, 5, 7, 8, 7, 5, 4, 3];
+            const bIdx = bassSeq[step % bassSeq.length];
+            const lIdx = leadSeq[step % leadSeq.length];
+            this.playPluck(PENT[bIdx] * 0.5, now, 0.55, 0.22, 1.2);
+            if (step % 2 === 0) this.playPluck(PENT[lIdx], now, 0.75, 0.19, 1.35);
+            if (step % 2 === 0) this.playDrum(now, step % 4 === 0 ? 1.05 : 0.65);
+            if (step % 8 === 2) this.playErhu(PENT[lIdx], now, 0.95, 0.15);
+          } else if (mood === 'tension') {
+            const tensSeq = [0, -1, 2, -1, 1, -1, 0, 3];
+            const n = tensSeq[step % tensSeq.length];
+            if (n >= 0) this.playPluck(PENT[n] * 0.5, now, 1.4, 0.18, 0.65);
+            if (step % 6 === 0) this.playErhu(PENT[1], now, 1.7, 0.10);
+            if (step % 8 === 0) this.playDrum(now, 0.48);
+          } else {
+            // reunion 温情团圆
+            const warmSeq = [5, 6, 7, 5, 8, 7, 5, 4, 5, 6, 7, 8, 7, 5, 3, 5];
+            const n = warmSeq[step % warmSeq.length];
+            this.playPluck(PENT[n], now, 1.5, 0.21, 1.15);
+            if (step % 4 === 0) this.playPluck(PENT[0], now, 1.9, 0.15, 0.85);
+            if (step % 8 === 0) this.playErhu(PENT[n], now, 1.8, 0.13);
+          }
+        }
+      }
+
+      // =========================================================================
+      // 宣纸纹理与画布系统
+      // =========================================================================
+      const canvas = document.getElementById('stage');
+      const ctx = canvas.getContext('2d');
+      let viewW = window.innerWidth;
+      let viewH = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+      let paperCanvas = null;
+
+      function buildPaperTexture(w, h) {
+        const c = document.createElement('canvas');
+        c.width = Math.max(256, Math.floor(w));
+        c.height = Math.max(256, Math.floor(h));
+        const pctx = c.getContext('2d');
+
+        // 宣纸暖底渐层
+        const grad = pctx.createRadialGradient(c.width * 0.5, c.height * 0.45, c.width * 0.1, c.width * 0.5, c.height * 0.5, Math.max(c.width, c.height) * 0.78);
+        grad.addColorStop(0, '#f5eedc');
+        grad.addColorStop(0.65, '#ede2ca');
+        grad.addColorStop(1, '#dfd0b3');
+        pctx.fillStyle = grad;
+        pctx.fillRect(0, 0, c.width, c.height);
+
+        // 宣纸纤维丝纹
+        pctx.lineWidth = 0.7;
+        for (let i = 0; i < 950; i++) {
+          const x = hash(i, 1) * c.width;
+          const y = hash(i, 2) * c.height;
+          const ang = hash(i, 3) * Math.PI * 2;
+          const len = 5 + hash(i, 4) * 18;
+          pctx.strokeStyle = i % 3 === 0 ? 'rgba(130, 108, 78, 0.055)' : 'rgba(255, 252, 242, 0.16)';
+          pctx.beginPath();
+          pctx.moveTo(x, y);
+          pctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+          pctx.stroke();
+        }
+
+        // 细微矿物/茶渍斑点
+        for (let i = 0; i < 240; i++) {
+          const x = hash(i, 11) * c.width;
+          const y = hash(i, 12) * c.height;
+          const r = 0.5 + hash(i, 13) * 1.6;
+          pctx.fillStyle = i % 4 === 0 ? 'rgba(155, 128, 92, 0.05)' : 'rgba(60, 48, 36, 0.035)';
+          pctx.beginPath();
+          pctx.arc(x, y, r, 0, Math.PI * 2);
+          pctx.fill();
+        }
+
+        return c;
+      }
+
+      function resizeCanvas() {
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(viewW * dpr);
+        canvas.height = Math.floor(viewH * dpr);
+        paperCanvas = buildPaperTexture(Math.min(900, viewW), Math.min(900, viewH));
+      }
+
+      window.addEventListener('resize', resizeCanvas);
+      resizeCanvas();
+
+      // =========================================================================
+      // 水墨绘制基础笔触与辅助函数
+      // =========================================================================
+      function drawSeal(g, x, y, size, text, alpha = 0.9, rot = 0) {
+        g.save();
+        g.translate(x, y);
+        g.rotate(rot);
+        g.globalAlpha = alpha;
+        g.fillStyle = '#b42e25';
+        const r = Math.max(2, size * 0.14);
+        g.beginPath();
+        g.roundRect(-size / 2, -size / 2, size, size, r);
+        g.fill();
+
+        // 斑驳做旧刀刻边框
+        g.strokeStyle = 'rgba(246, 238, 222, 0.45)';
+        g.lineWidth = 1.2;
+        g.strokeRect(-size / 2 + 2.2, -size / 2 + 2.2, size - 4.4, size - 4.4);
+
+        g.fillStyle = '#fbf4e6';
+        g.font = `700 ${Math.round(size * 0.52)}px "Songti SC", "STSong", serif`;
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText(text, 0, 1);
+        g.restore();
+      }
+
+      function drawInkRidge(g, startX, endX, baseY, amp, seed, scrollOffset, fillStyle, strokeStyle) {
+        const step = 36;
+        g.save();
+        g.beginPath();
+        g.moveTo(startX, baseY + 260);
+        g.lineTo(startX, baseY);
+        for (let x = startX; x <= endX + step; x += step) {
+          const wx = x + scrollOffset;
+          const n1 = Math.sin(wx * 0.0045 + seed) * amp;
+          const n2 = Math.sin(wx * 0.012 + seed * 2.3) * (amp * 0.42);
+          const n3 = Math.cos(wx * 0.029 + seed * 4.1) * (amp * 0.16);
+          const peak = Math.max(0, n1 + n2 + n3 + amp * 0.55);
+          g.lineTo(x, baseY - peak);
+        }
+        g.lineTo(endX + step, baseY + 260);
+        g.closePath();
+        g.fillStyle = fillStyle;
+        g.fill();
+        if (strokeStyle) {
+          g.strokeStyle = strokeStyle;
+          g.lineWidth = 1.5;
+          g.stroke();
+        }
+        g.restore();
+      }
+
+      // 绘制竹子、松树、杨柳、芦苇、亭台、栈道、古代城池
+      function drawBambooCluster(g, x, groundY, h, alpha, swayPhase) {
+        g.save();
+        g.globalAlpha = alpha;
+        const stalks = 3;
+        for (let s = 0; s < stalks; s++) {
+          const sx = x + (s - 1) * 15;
+          const sh = h * (0.78 + s * 0.14);
+          const bend = Math.sin(swayPhase + s * 1.1) * 8;
+          g.strokeStyle = 'rgba(28, 34, 28, 0.85)';
+          g.lineWidth = 3.2 - s * 0.4;
+          let cx = sx;
+          let cy = groundY;
+          const segs = 5;
+          for (let k = 1; k <= segs; k++) {
+            const p = k / segs;
+            const nx = sx + bend * p * p;
+            const ny = groundY - sh * p;
+            g.beginPath();
+            g.moveTo(cx, cy);
+            g.lineTo(nx, ny);
+            g.stroke();
+
+            // 竹节
+            g.beginPath();
+            g.moveTo(nx - 3.5, ny);
+            g.lineTo(nx + 3.5, ny);
+            g.stroke();
+
+            // 竹叶
+            if (k >= 2) {
+              for (let l = 0; l < 3; l++) {
+                const dir = (k + l + s) % 2 === 0 ? 1 : -1;
+                const ang = dir * (0.35 + l * 0.28) + bend * 0.01;
+                g.fillStyle = 'rgba(26, 36, 26, 0.78)';
+                g.beginPath();
+                g.ellipse(nx + Math.cos(ang) * 11 * dir, ny + Math.sin(ang) * 5, 11, 2.3, ang * dir, 0, Math.PI * 2);
+                g.fill();
+              }
+            }
+            cx = nx;
+            cy = ny;
+          }
+        }
+        g.restore();
+      }
+
+      function drawPineTree(g, x, groundY, scale, alpha) {
+        g.save();
+        g.translate(x, groundY);
+        g.scale(scale, scale);
+        g.globalAlpha = alpha;
+        g.strokeStyle = '#26211c';
+        g.lineWidth = 6;
+        g.lineCap = 'round';
+        g.beginPath();
+        g.moveTo(0, 0);
+        g.quadraticCurveTo(-14, -42, 6, -86);
+        g.quadraticCurveTo(18, -110, -4, -132);
+        g.stroke();
+
+        // 松针云团
+        const tufts = [
+          [-26, -78, 28, 11],
+          [24, -95, 32, 12],
+          [-6, -132, 36, 13],
+          [16, -118, 24, 10]
+        ];
+        tufts.forEach(([tx, ty, rx, ry]) => {
+          g.fillStyle = 'rgba(28, 34, 28, 0.82)';
+          g.beginPath();
+          g.ellipse(tx, ty, rx, ry, 0, 0, Math.PI * 2);
+          g.fill();
+          g.fillStyle = 'rgba(18, 22, 18, 0.55)';
+          g.beginPath();
+          g.ellipse(tx - 4, ty - 4, rx * 0.72, ry * 0.65, 0, 0, Math.PI * 2);
+          g.fill();
+        });
+        g.restore();
+      }
+
+      function drawWillow(g, x, groundY, scale, alpha, sway) {
+        g.save();
+        g.translate(x, groundY);
+        g.scale(scale, scale);
+        g.globalAlpha = alpha;
+        g.strokeStyle = 'rgba(34, 30, 26, 0.78)';
+        g.lineWidth = 5;
+        g.beginPath();
+        g.moveTo(0, 0);
+        g.quadraticCurveTo(12, -55, -10, -108);
+        g.stroke();
+
+        g.lineWidth = 1.4;
+        for (let i = -4; i <= 4; i++) {
+          const bx = -10 + i * 10;
+          const by = -104 + Math.abs(i) * 4;
+          const tipX = bx - 12 + Math.sin(sway + i * 0.7) * 9;
+          g.strokeStyle = 'rgba(42, 54, 40, 0.56)';
+          g.beginPath();
+          g.moveTo(bx, by);
+          g.quadraticCurveTo(bx - 6, by + 35, tipX, by + 68);
+          g.stroke();
+        }
+        g.restore();
+      }
+
+      function drawPavilion(g, x, y, scale, alpha) {
+        g.save();
+        g.translate(x, y);
+        g.scale(scale, scale);
+        g.globalAlpha = alpha;
+        g.fillStyle = 'rgba(32, 28, 26, 0.76)';
+        g.strokeStyle = 'rgba(22, 20, 18, 0.88)';
+        g.lineWidth = 1.8;
+
+        // 石台基
+        g.fillRect(-36, -8, 72, 8);
+        // 立柱
+        [-24, -8, 8, 24].forEach(px => {
+          g.fillRect(px - 1.5, -38, 3, 30);
+        });
+        // 飞檐双层顶
+        g.beginPath();
+        g.moveTo(-44, -36);
+        g.quadraticCurveTo(-18, -42, 0, -56);
+        g.quadraticCurveTo(18, -42, 44, -36);
+        g.closePath();
+        g.fill();
+
+        g.beginPath();
+        g.moveTo(-28, -50);
+        g.quadraticCurveTo(-10, -56, 0, -70);
+        g.quadraticCurveTo(10, -56, 28, -50);
+        g.closePath();
+        g.fill();
+        g.restore();
+      }
+
+      // 宏伟古代城池城门
+      function drawAncientCityGate(g, x, groundY, scale, warmGlow) {
+        g.save();
+        g.translate(x, groundY);
+        g.scale(scale, scale);
+
+        // 城墙主体（青砖水墨质感）
+        const wallGrad = g.createLinearGradient(0, -170, 0, 0);
+        wallGrad.addColorStop(0, '#46413b');
+        wallGrad.addColorStop(1, '#2a2622');
+        g.fillStyle = wallGrad;
+        g.fillRect(-155, -135, 310, 135);
+
+        // 女墙垛口
+        for (let bx = -152; bx < 150; bx += 24) {
+          g.fillRect(bx, -148, 15, 14);
+        }
+
+        // 石砖肌理线条
+        g.strokeStyle = 'rgba(240, 232, 214, 0.14)';
+        g.lineWidth = 1;
+        for (let row = -120; row < -12; row += 22) {
+          g.beginPath();
+          g.moveTo(-150, row);
+          g.lineTo(150, row);
+          g.stroke();
+        }
+
+        // 拱形城门洞
+        g.fillStyle = '#141210';
+        g.beginPath();
+        g.moveTo(-44, 0);
+        g.lineTo(-44, -56);
+        g.arc(0, -56, 44, Math.PI, 0, false);
+        g.lineTo(44, 0);
+        g.closePath();
+        g.fill();
+
+        // 城门洞内透出的暖灯微光（团圆时渐暖）
+        if (warmGlow > 0.02) {
+          const glow = g.createRadialGradient(0, -40, 5, 0, -40, 58);
+          glow.addColorStop(0, `rgba(255, 205, 110, ${0.42 * warmGlow})`);
+          glow.addColorStop(1, 'rgba(255, 180, 90, 0)');
+          g.fillStyle = glow;
+          g.fillRect(-46, -100, 92, 100);
+        }
+
+        // 朱漆城门扇（半开）
+        g.fillStyle = '#73241d';
+        g.fillRect(-44, -56, 13, 56);
+        g.fillRect(31, -56, 13, 56);
+        // 门钉
+        g.fillStyle = '#c89b45';
+        for (let r = -46; r <= -10; r += 12) {
+          g.fillRect(-39, r, 3, 3);
+          g.fillRect(36, r, 3, 3);
+        }
+
+        // 城楼双层歇山飞檐建筑
+        g.fillStyle = '#332b26';
+        g.fillRect(-88, -186, 176, 40);
+        // 朱漆立柱与栏杆
+        g.fillStyle = '#8b2d24';
+        [-72, -40, -14, 14, 40, 72].forEach(px => {
+          g.fillRect(px - 3, -184, 6, 36);
+        });
+        g.fillRect(-92, -154, 184, 5);
+
+        // 下层飞檐
+        g.fillStyle = '#1e1c1a';
+        g.beginPath();
+        g.moveTo(-118, -178);
+        g.quadraticCurveTo(-55, -188, 0, -206);
+        g.quadraticCurveTo(55, -188, 118, -178);
+        g.lineTo(100, -168);
+        g.lineTo(-100, -168);
+        g.closePath();
+        g.fill();
+
+        // 上层阁楼
+        g.fillStyle = '#2d2622';
+        g.fillRect(-58, -226, 116, 26);
+
+        // 上层飞檐主脊
+        g.fillStyle = '#171514';
+        g.beginPath();
+        g.moveTo(-84, -218);
+        g.quadraticCurveTo(-36, -230, 0, -250);
+        g.quadraticCurveTo(36, -230, 84, -218);
+        g.lineTo(68, -208);
+        g.lineTo(-68, -208);
+        g.closePath();
+        g.fill();
+
+        // 城头匾额（无具体人名：绘“雄关”）
+        g.fillStyle = '#1a1614';
+        g.fillRect(-26, -124, 52, 22);
+        g.strokeStyle = '#c89b45';
+        g.lineWidth = 1.6;
+        g.strokeRect(-26, -124, 52, 22);
+        g.fillStyle = '#e7c478';
+        g.font = '700 13px "Songti SC", "STSong", serif';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText('雄关', 0, -113);
+
+        // 城墙双侧红灯笼
+        [-58, 58].forEach(lx => {
+          g.strokeStyle = '#1e1b18';
+          g.lineWidth = 1.5;
+          g.beginPath();
+          g.moveTo(lx, -168);
+          g.lineTo(lx, -156);
+          g.stroke();
+          g.fillStyle = warmGlow > 0.3 ? '#d84534' : '#9c2d23';
+          g.beginPath();
+          g.ellipse(lx, -148, 7, 10, 0, 0, Math.PI * 2);
+          g.fill();
+        });
+
+        g.restore();
+      }
+
+      // =========================================================================
+      // 青龙偃月刀（极致精细：长柄刻纹、龙头吞口护手、弯月寒光刃、墨韵高光、红缨）
+      // =========================================================================
+      function drawGuandao(g, windPhase, swingVel = 0, slashAlpha = 0) {
+        g.save();
+        // 以握持重心为原点 (0,0)，向正方向延伸为刀头，负方向为柄尾
+        // 长柄长度：tail -44 -> dragon mouth +62（优雅紧致不探出前叉）
+        const shaftStart = -44;
+        const shaftEnd = 62;
+
+        // 1. 长柄（深色漆木 + 螺旋缠纹 + 黄金箍环）
+        const shaftGrad = g.createLinearGradient(shaftStart, -4, shaftEnd, 4);
+        shaftGrad.addColorStop(0, '#1e1916');
+        shaftGrad.addColorStop(0.5, '#3a2e25');
+        shaftGrad.addColorStop(1, '#241c17');
+        g.fillStyle = shaftGrad;
+        g.beginPath();
+        g.roundRect(shaftStart, -3.2, shaftEnd - shaftStart, 6.4, 2.5);
+        g.fill();
+
+        // 长柄刻纹（交叉菱格与雕纹）
+        g.strokeStyle = 'rgba(218, 174, 92, 0.52)';
+        g.lineWidth = 1.05;
+        for (let sx = -38; sx < 48; sx += 11) {
+          g.beginPath();
+          g.moveTo(sx, -2.8);
+          g.lineTo(sx + 5, 2.8);
+          g.moveTo(sx + 5, -2.8);
+          g.lineTo(sx, 2.8);
+          g.stroke();
+        }
+        // 铜箍护环 & 鐏尾尖
+        g.fillStyle = '#c4933f';
+        g.fillRect(-18, -3.8, 5, 7.6);
+        g.fillRect(36, -3.8, 5, 7.6);
+        g.beginPath();
+        g.moveTo(shaftStart, -3.5);
+        g.lineTo(shaftStart - 11, 0);
+        g.lineTo(shaftStart, 3.5);
+        g.closePath();
+        g.fill();
+
+        // 2. 随风飘扬的红缨（位于龙头吞口后方，带正弦波浪物理）
+        const tasselBaseX = 52;
+        const strands = 5;
+        for (let i = 0; i < strands; i++) {
+          const offset = (i - 2) * 1.8;
+          const wave1 = Math.sin(windPhase * 1.4 + i * 0.9) * (6 + Math.abs(swingVel) * 4);
+          const wave2 = Math.cos(windPhase * 1.9 + i * 1.2) * (9 + Math.abs(swingVel) * 5);
+          g.strokeStyle = i % 2 === 0 ? '#c9332a' : '#a8221b';
+          g.lineWidth = 2.6 - Math.abs(i - 2) * 0.35;
+          g.lineCap = 'round';
+          g.beginPath();
+          g.moveTo(tasselBaseX, 2);
+          g.bezierCurveTo(
+            tasselBaseX - 10, 12 + offset + wave1 * 0.4,
+            tasselBaseX - 24, 18 + offset + wave1,
+            tasselBaseX - 38, 14 + offset + wave2
+          );
+          g.stroke();
+        }
+        // 红缨金结
+        g.fillStyle = '#d5a347';
+        g.beginPath();
+        g.arc(tasselBaseX, 2.5, 4.2, 0, Math.PI * 2);
+        g.fill();
+
+        // 3. 宽厚弯月寒光刀锋（从龙头吞口向前延展至 x = 128）
+        g.save();
+        g.beginPath();
+        // 刀背曲线（带倒钩锯齿）
+        g.moveTo(64, -4);
+        g.quadraticCurveTo(86, -12, 108, -11);
+        g.lineTo(103, -6); // 背刺缺口
+        g.quadraticCurveTo(118, -10, 129, -4);
+        // 寒光刀尖与大弧度弯月刃口
+        g.quadraticCurveTo(132, 8, 114, 19);
+        g.quadraticCurveTo(92, 27, 67, 12);
+        g.closePath();
+
+        const bladeGrad = g.createLinearGradient(64, -12, 126, 24);
+        bladeGrad.addColorStop(0, '#3a424a');
+        bladeGrad.addColorStop(0.35, '#8c99a4');
+        bladeGrad.addColorStop(0.68, '#d9e2e8');
+        bladeGrad.addColorStop(1, '#f7fafc');
+        g.fillStyle = bladeGrad;
+        g.fill();
+
+        // 墨韵血槽与刀脊暗面
+        g.strokeStyle = '#1e242b';
+        g.lineWidth = 1.8;
+        g.stroke();
+
+        g.strokeStyle = 'rgba(26, 32, 38, 0.55)';
+        g.lineWidth = 2.2;
+        g.beginPath();
+        g.moveTo(68, -1);
+        g.quadraticCurveTo(92, -6, 118, -2);
+        g.stroke();
+
+        // 刀锋寒光白线高光
+        g.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+        g.lineWidth = 1.6;
+        g.beginPath();
+        g.moveTo(72, 12);
+        g.quadraticCurveTo(96, 23.5, 124, 9);
+        g.stroke();
+
+        // 刀面青龙纹饰（精致水墨刻痕）
+        g.strokeStyle = 'rgba(32, 42, 48, 0.42)';
+        g.lineWidth = 1.1;
+        g.beginPath();
+        g.moveTo(75, 4);
+        g.bezierCurveTo(86, 9, 96, 0, 108, 6);
+        g.stroke();
+        g.restore();
+
+        // 4. 龙头吞口护手（金铜浮雕龙头咬住刀根）
+        g.save();
+        g.translate(61, 0);
+        // 龙颈金环
+        g.fillStyle = '#c49138';
+        g.beginPath();
+        g.roundRect(-8, -6, 11, 12, 3);
+        g.fill();
+
+        // 龙头轮廓
+        g.fillStyle = '#d9a848';
+        g.strokeStyle = '#3a2912';
+        g.lineWidth = 1.3;
+        g.beginPath();
+        g.moveTo(-4, -7);
+        g.lineTo(-10, -15); // 龙角
+        g.lineTo(-1, -9);
+        g.lineTo(12, -8);   // 上颌
+        g.lineTo(15, -2);
+        g.lineTo(6, 2);     // 龙口吞刃
+        g.lineTo(13, 8);    // 下颌
+        g.lineTo(4, 11);
+        g.lineTo(-5, 7);
+        g.closePath();
+        g.fill();
+        g.stroke();
+
+        // 龙眼朱点
+        g.fillStyle = '#b42e25';
+        g.beginPath();
+        g.arc(3, -4, 1.8, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+
+        // 挥砍刀气光弧（仅在攻击挥刀时增强）
+        if (slashAlpha > 0.02) {
+          g.save();
+          g.globalAlpha = slashAlpha * 0.75;
+          g.strokeStyle = '#1b1d20';
+          g.lineWidth = 6;
+          g.beginPath();
+          g.arc(40, 0, 96, -0.75, 0.75);
+          g.stroke();
+          g.strokeStyle = 'rgba(255, 250, 236, 0.85)';
+          g.lineWidth = 2.2;
+          g.beginPath();
+          g.arc(40, 0, 99, -0.65, 0.65);
+          g.stroke();
+          g.restore();
+        }
+
+        g.restore();
+      }
+
+      // 敌方古代兵器绘制（大刀 / 双戟 / 长枪 / 重斧 / 双锏 / 画戟）
+      function drawEnemyWeapon(g, weaponType, windPhase) {
+        g.save();
+        if (weaponType === 'broadsword') {
+          // 九环大刀
+          g.fillStyle = '#2b241d';
+          g.fillRect(-34, -2.5, 44, 5);
+          g.fillStyle = '#b9893a';
+          g.fillRect(8, -6, 4, 12);
+          g.beginPath();
+          g.moveTo(12, -4);
+          g.quadraticCurveTo(46, -12, 66, -3);
+          g.quadraticCurveTo(60, 12, 12, 7);
+          g.closePath();
+          g.fillStyle = '#9aa3aa';
+          g.fill();
+          g.strokeStyle = '#1e2124';
+          g.lineWidth = 1.5;
+          g.stroke();
+          // 刀背双环
+          g.strokeStyle = '#c49540';
+          g.beginPath();
+          g.arc(28, -9, 3.2, 0, Math.PI * 2);
+          g.arc(40, -10, 3.2, 0, Math.PI * 2);
+          g.stroke();
+        } else if (weaponType === 'twinhalberd') {
+          // 双戟
+          g.fillStyle = '#28221d';
+          g.fillRect(-32, -2.2, 76, 4.4);
+          g.fillStyle = '#b4c0c7';
+          g.beginPath();
+          g.moveTo(44, -2);
+          g.lineTo(70, 0);
+          g.lineTo(44, 2);
+          g.closePath();
+          g.fill();
+          // 月牙侧刃
+          g.beginPath();
+          g.moveTo(36, -2);
+          g.quadraticCurveTo(44, -18, 28, -20);
+          g.quadraticCurveTo(38, -10, 32, -2);
+          g.fill();
+          g.strokeStyle = '#1b1d20';
+          g.lineWidth = 1.3;
+          g.stroke();
+        } else if (weaponType === 'spear') {
+          // 丈八长枪 + 红缨
+          g.fillStyle = '#30251c';
+          g.fillRect(-55, -2.2, 122, 4.4);
+          g.strokeStyle = '#be2f25';
+          g.lineWidth = 2.4;
+          for (let i = -1; i <= 1; i++) {
+            g.beginPath();
+            g.moveTo(58, 0);
+            g.quadraticCurveTo(48, 8 + i * 3, 38, 10 + Math.sin(windPhase + i) * 5);
+            g.stroke();
+          }
+          g.fillStyle = '#dfe6ea';
+          g.strokeStyle = '#1f2326';
+          g.lineWidth = 1.3;
+          g.beginPath();
+          g.moveTo(64, -4);
+          g.lineTo(94, 0);
+          g.lineTo(64, 4);
+          g.closePath();
+          g.fill();
+          g.stroke();
+        } else if (weaponType === 'axe') {
+          // 开山重斧
+          g.fillStyle = '#271f1a';
+          g.fillRect(-45, -3.5, 96, 7);
+          g.fillStyle = '#5f6870';
+          g.strokeStyle = '#181a1c';
+          g.lineWidth = 1.8;
+          g.beginPath();
+          g.moveTo(34, -4);
+          g.quadraticCurveTo(50, -32, 68, -26);
+          g.quadraticCurveTo(78, 0, 68, 26);
+          g.quadraticCurveTo(50, 32, 34, 4);
+          g.closePath();
+          g.fill();
+          g.stroke();
+          // 斧刃寒光
+          g.strokeStyle = '#edf2f5';
+          g.lineWidth = 1.6;
+          g.beginPath();
+          g.moveTo(66, -24);
+          g.quadraticCurveTo(75, 0, 66, 24);
+          g.stroke();
+        } else if (weaponType === 'whip') {
+          // 长鞭/双锏（竹节钢鞭）
+          g.fillStyle = '#c4963f';
+          g.fillRect(-24, -3, 18, 6);
+          g.fillStyle = '#404850';
+          for (let s = 0; s < 6; s++) {
+            const sx = -6 + s * 12;
+            const sy = Math.sin(windPhase * 2 + s * 0.7) * (s * 1.4);
+            g.beginPath();
+            g.roundRect(sx, sy - 2.6, 10, 5.2, 1.5);
+            g.fill();
+          }
+        } else {
+          // 方天画戟（月下终极兵器）
+          g.fillStyle = '#241c17';
+          g.fillRect(-52, -2.5, 118, 5);
+          g.fillStyle = '#cfd8dc';
+          g.strokeStyle = '#181b1e';
+          g.lineWidth = 1.4;
+          // 中锋枪尖
+          g.beginPath();
+          g.moveTo(64, -3.5);
+          g.lineTo(96, 0);
+          g.lineTo(64, 3.5);
+          g.closePath();
+          g.fill();
+          g.stroke();
+          // 双侧月牙戟耳
+          [-1, 1].forEach(dir => {
+            g.beginPath();
+            g.moveTo(52, dir * 2);
+            g.quadraticCurveTo(64, dir * 24, 42, dir * 26);
+            g.quadraticCurveTo(52, dir * 13, 46, dir * 2);
+            g.closePath();
+            g.fill();
+            g.stroke();
+          });
+          // 戟缨
+          g.strokeStyle = '#9e2620';
+          g.lineWidth = 2.2;
+          g.beginPath();
+          g.moveTo(56, 3);
+          g.quadraticCurveTo(44, 15, 32, 13 + Math.sin(windPhase) * 6);
+          g.stroke();
+        }
+        g.restore();
+      }
+
+      // =========================================================================
+      // 复古水墨自行车 + 鹈鹕骑手组合绘制（含精确踏板同步、握把、提刀/下车拥抱）
+      // =========================================================================
+      function drawVintageBicycle(g, wheelAngle, pedalAngle, options = {}) {
+        const {
+          frameColor = '#22201d',
+          accentColor = '#b4332a',
+          kickstand = false,
+          tilt = 0
+        } = options;
+
+        g.save();
+        g.rotate(tilt);
+
+        const rearX = -38;
+        const frontX = 38;
+        const wheelY = -24;
+        const wheelR = 23.5;
+        const bbX = -5; // 中轴 Bottom Bracket
+        const bbY = -22;
+        const seatX = -20;
+        const seatY = -58;
+        const headTopX = 24;
+        const headTopY = -62;
+
+        // 1. 车轮（后轮 & 前轮）
+        [rearX, frontX].forEach(wx => {
+          g.save();
+          g.translate(wx, wheelY);
+
+          // 轮胎外圈（水墨重笔）
+          g.strokeStyle = '#1c1a17';
+          g.lineWidth = 4.2;
+          g.beginPath();
+          g.arc(0, 0, wheelR, 0, Math.PI * 2);
+          g.stroke();
+
+          // 内圈金属轮辋
+          g.strokeStyle = '#6f6a60';
+          g.lineWidth = 1.4;
+          g.beginPath();
+          g.arc(0, 0, wheelR - 2.6, 0, Math.PI * 2);
+          g.stroke();
+
+          // 12根转动辐条
+          g.strokeStyle = 'rgba(42, 38, 34, 0.58)';
+          g.lineWidth = 1.05;
+          for (let s = 0; s < 12; s++) {
+            const a = wheelAngle + (s * Math.PI) / 6;
+            g.beginPath();
+            g.moveTo(0, 0);
+            g.lineTo(Math.cos(a) * (wheelR - 3), Math.sin(a) * (wheelR - 3));
+            g.stroke();
+          }
+
+          // 轮毂与挡泥板
+          g.fillStyle = '#332e29';
+          g.beginPath();
+          g.arc(0, 0, 4, 0, Math.PI * 2);
+          g.fill();
+
+          g.strokeStyle = frameColor;
+          g.lineWidth = 2.4;
+          g.beginPath();
+          g.arc(0, 0, wheelR + 4.5, Math.PI * 1.12, Math.PI * 1.88);
+          g.stroke();
+          g.restore();
+        });
+
+        // 停车支架（下车时放下）
+        if (kickstand) {
+          g.strokeStyle = '#2d2823';
+          g.lineWidth = 2.4;
+          g.beginPath();
+          g.moveTo(rearX + 10, bbY + 3);
+          g.lineTo(rearX + 4, 0);
+          g.stroke();
+        }
+
+        // 2. 链条与牙盘
+        g.strokeStyle = 'rgba(30, 28, 25, 0.72)';
+        g.lineWidth = 1.6;
+        g.setLineDash([3, 2]);
+        g.lineDashOffset = -pedalAngle * 8;
+        g.beginPath();
+        g.moveTo(rearX, wheelY - 4);
+        g.lineTo(bbX, bbY - 7);
+        g.moveTo(rearX, wheelY + 4);
+        g.lineTo(bbX, bbY + 7);
+        g.stroke();
+        g.setLineDash([]);
+
+        // 大牙盘
+        g.strokeStyle = '#403b34';
+        g.lineWidth = 1.8;
+        g.beginPath();
+        g.arc(bbX, bbY, 7.5, 0, Math.PI * 2);
+        g.stroke();
+
+        // 3. 复古双梁车架
+        g.strokeStyle = frameColor;
+        g.lineWidth = 3.2;
+        g.lineCap = 'round';
+        g.lineJoin = 'round';
+        g.beginPath();
+        // 后三角
+        g.moveTo(rearX, wheelY);
+        g.lineTo(bbX, bbY);
+        g.lineTo(seatX, seatY);
+        g.lineTo(rearX, wheelY);
+        // 主上梁 + 复古双斜梁
+        g.moveTo(seatX, seatY);
+        g.lineTo(headTopX, headTopY);
+        g.moveTo(bbX, bbY);
+        g.lineTo(headTopX - 2, headTopY + 8);
+        // 前叉
+        g.moveTo(headTopX, headTopY);
+        g.lineTo(frontX, wheelY);
+        g.stroke();
+
+        // 车架朱色或金铜装饰点缀
+        g.strokeStyle = accentColor;
+        g.lineWidth = 2;
+        g.beginPath();
+        g.moveTo(seatX + 8, seatY + 1);
+        g.lineTo(headTopX - 8, headTopY + 1);
+        g.stroke();
+
+        // 4. 弹簧皮革车座
+        g.fillStyle = '#4c2c1d';
+        g.beginPath();
+        g.ellipse(seatX - 2, seatY - 6, 11, 4.2, -0.08, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = '#241b16';
+        g.lineWidth = 2;
+        g.beginPath();
+        g.moveTo(seatX, seatY);
+        g.lineTo(seatX - 1, seatY - 4);
+        g.stroke();
+
+        // 5. 弯把车把（供鹈鹕单手紧握）
+        const gripX = headTopX - 4;
+        const gripY = headTopY - 16;
+        g.strokeStyle = '#332f2b';
+        g.lineWidth = 2.8;
+        g.beginPath();
+        g.moveTo(headTopX, headTopY);
+        g.lineTo(headTopX - 2, headTopY - 13);
+        g.quadraticCurveTo(headTopX - 2, gripY - 3, gripX - 6, gripY);
+        g.stroke();
+        // 把套
+        g.strokeStyle = '#5c3123';
+        g.lineWidth = 4.2;
+        g.beginPath();
+        g.moveTo(gripX - 1, gripY - 1);
+        g.lineTo(gripX - 8, gripY + 1);
+        g.stroke();
+
+        // 6. 双侧旋转曲柄与脚踏
+        const crankR = 10.5;
+        const p1 = { x: bbX + Math.cos(pedalAngle) * crankR, y: bbY + Math.sin(pedalAngle) * crankR };
+        const p2 = { x: bbX + Math.cos(pedalAngle + Math.PI) * crankR, y: bbY + Math.sin(pedalAngle + Math.PI) * crankR };
+
+        // 远端曲柄
+        g.strokeStyle = '#554f47';
+        g.lineWidth = 2.2;
+        g.beginPath();
+        g.moveTo(bbX, bbY);
+        g.lineTo(p2.x, p2.y);
+        g.stroke();
+        g.fillStyle = '#1e1c1a';
+        g.fillRect(p2.x - 4, p2.y - 1.5, 8, 3);
+
+        // 近端曲柄
+        g.strokeStyle = '#2e2a25';
+        g.lineWidth = 2.5;
+        g.beginPath();
+        g.moveTo(bbX, bbY);
+        g.lineTo(p1.x, p1.y);
+        g.stroke();
+        g.fillStyle = '#171513';
+        g.fillRect(p1.x - 4.5, p1.y - 1.8, 9, 3.6);
+
+        g.restore();
+
+        return {
+          seat: { x: seatX, y: seatY - 7 },
+          grip: { x: gripX - 4, y: gripY },
+          pedalNear: p1,
+          pedalFar: p2
+        };
+      }
+
+      // 绘制鹈鹕本体（支持骑行双蹼踩踏、单手握把、单手持兵器、下车走动与拥抱姿势）
+      function drawPelicanCharacter(g, opts) {
+        const {
+          beakVariant = 'red', // 'red' | 'black' | 'yellow' | 'enemy'
+          facing = 1,          // 1 朝右, -1 朝左
+          wheelAngle = 0,
+          pedalAngle = 0,
+          mounted = true,
+          bikeKickstand = false,
+          bikeXOffset = 0,
+          weaponType = 'guandao', // 'guandao' | 'none' | enemy weapon
+          weaponAngle = -2.55, // 默认：刀身在后 (-2.55 rad ≈ 左上方斜向后拖持)
+          weaponSwingVel = 0,
+          slashAlpha = 0,
+          windPhase = 0,
+          expression = 'hero', // 'hero' | 'angry' | 'peace' | 'happy' | 'hurt'
+          scarfColor = '#b4332a',
+          armorBand = false,
+          helmet = false,
+          hugPose = 0,         // 0..1 伸翼拥抱姿态
+          walkPhase = 0,
+          bobY = 0
+        } = opts;
+
+        g.save();
+        g.scale(facing, 1);
+
+        // 嘴部配色方案（严格区分：主角偏红、城池对手偏黑、友军正常黄）
+        let beakTop = '#d14b38';
+        let beakPouch = '#df6f58';
+        let beakStroke = '#611d16';
+        let bodyLight = '#f9f5eb';
+        let bodyShade = '#dad2c2';
+
+        if (beakVariant === 'black') {
+          beakTop = '#23262b';
+          beakPouch = '#363b42';
+          beakStroke = '#0e1012';
+          bodyLight = '#ebe7de';
+          bodyShade = '#bdb6a8';
+        } else if (beakVariant === 'yellow') {
+          beakTop = '#eab234';
+          beakPouch = '#f4cb58';
+          beakStroke = '#7a5210';
+          bodyLight = '#fcf8ef';
+          bodyShade = '#dfd7c6';
+        } else if (beakVariant === 'enemy') {
+          beakTop = '#7b6852';
+          beakPouch = '#9b866d';
+          beakStroke = '#2f261d';
+          bodyLight = '#e8e2d5';
+          bodyShade = '#bfb6a5';
+        }
+
+        // 先画远端腿/自行车（若骑车或停在身旁）
+        let rig = {
+          seat: { x: -20, y: -65 },
+          grip: { x: 20, y: -78 },
+          pedalNear: { x: -5, y: -15 },
+          pedalFar: { x: -5, y: -28 }
+        };
+
+        if (mounted) {
+          rig = drawVintageBicycle(g, wheelAngle, pedalAngle, {
+            accentColor: scarfColor,
+            kickstand: bikeKickstand
+          });
+        } else if (bikeKickstand) {
+          g.save();
+          g.translate(bikeXOffset, 0);
+          drawVintageBicycle(g, wheelAngle, pedalAngle, {
+            accentColor: scarfColor,
+            kickstand: true
+          });
+          g.restore();
+        }
+
+        // 鹈鹕身体基准坐标
+        const hipX = mounted ? rig.seat.x + 2 : 0;
+        const hipY = mounted ? rig.seat.y - 3 + bobY : -44 + bobY;
+
+        // 1. 远侧脚蹼（骑行时踩远端踏板）
+        function drawLegAndWebbedFoot(fx, fy, isNear) {
+          const hipAnchorX = hipX + (isNear ? -2 : 4);
+          const hipAnchorY = hipY + 4;
+          const kneeX = (hipAnchorX + fx) * 0.5 + 9;
+          const kneeY = (hipAnchorY + fy) * 0.5 - 4;
+
+          g.strokeStyle = isNear ? '#c9623b' : '#9c4c2f';
+          if (beakVariant === 'black') g.strokeStyle = isNear ? '#4a4a4c' : '#323235';
+          g.lineWidth = 4.2;
+          g.lineCap = 'round';
+          g.lineJoin = 'round';
+          g.beginPath();
+          g.moveTo(hipAnchorX, hipAnchorY);
+          g.lineTo(kneeX, kneeY);
+          g.lineTo(fx, fy);
+          g.stroke();
+
+          // 三趾脚蹼
+          g.fillStyle = g.strokeStyle;
+          g.beginPath();
+          g.moveTo(fx - 4, fy);
+          g.lineTo(fx + 10, fy + 2.5);
+          g.lineTo(fx + 8, fy - 2.2);
+          g.lineTo(fx - 3, fy - 1.5);
+          g.closePath();
+          g.fill();
+        }
+
+        if (mounted) {
+          drawLegAndWebbedFoot(rig.pedalFar.x, rig.pedalFar.y, false);
+        } else {
+          const stride = Math.sin(walkPhase) * 6;
+          drawLegAndWebbedFoot(4 + stride, -2, false);
+        }
+
+        // 2. 飘逸的披风/丝带（随风飞舞）
+        if (scarfColor) {
+          g.save();
+          const neckX = hipX + 6;
+          const neckY = hipY - 34;
+          const w1 = Math.sin(windPhase) * 8;
+          const w2 = Math.cos(windPhase * 1.3) * 11;
+          g.strokeStyle = scarfColor;
+          g.lineWidth = 5.5;
+          g.lineCap = 'round';
+          g.beginPath();
+          g.moveTo(neckX - 3, neckY + 2);
+          g.bezierCurveTo(neckX - 24, neckY - 4 + w1 * 0.5, neckX - 42, neckY + 6 + w1, neckX - 58, neckY + 2 + w2);
+          g.stroke();
+          g.restore();
+        }
+
+        // 3. 远侧手臂/翅膀（骑行时：一手稳稳握住自行车车把！）
+        if (mounted) {
+          const shX = hipX + 12;
+          const shY = hipY - 22;
+          const elbX = (shX + rig.grip.x) * 0.5 + 2;
+          const elbY = (shY + rig.grip.y) * 0.5 + 7;
+          g.strokeStyle = bodyShade;
+          g.lineWidth = 6.5;
+          g.lineCap = 'round';
+          g.lineJoin = 'round';
+          g.beginPath();
+          g.moveTo(shX, shY);
+          g.lineTo(elbX, elbY);
+          g.lineTo(rig.grip.x, rig.grip.y);
+          g.stroke();
+          g.strokeStyle = '#24211d';
+          g.lineWidth = 1.6;
+          g.stroke();
+        }
+
+        // 4. 鹈鹕躯干与羽翼纹理
+        g.save();
+        g.translate(hipX, hipY);
+        g.rotate(mounted ? 0.14 : (hugPose > 0 ? 0.08 * hugPose : 0));
+
+        // 尾羽
+        g.fillStyle = bodyShade;
+        g.strokeStyle = '#1e1c19';
+        g.lineWidth = 1.8;
+        g.beginPath();
+        g.moveTo(-16, -4);
+        g.lineTo(-32, -11);
+        g.lineTo(-27, -2);
+        g.lineTo(-34, 4);
+        g.lineTo(-14, 7);
+        g.closePath();
+        g.fill();
+        g.stroke();
+
+        // 丰满水墨躯干
+        const bodyGrad = g.createLinearGradient(-16, -34, 18, 12);
+        bodyGrad.addColorStop(0, bodyLight);
+        bodyGrad.addColorStop(1, bodyShade);
+        g.fillStyle = bodyGrad;
+        g.beginPath();
+        g.ellipse(0, -14, 19, 23, 0.18, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = '#1b1916';
+        g.lineWidth = 2.1;
+        g.stroke();
+
+        // 胸前护心甲带（主角/武将装束点缀）
+        if (armorBand) {
+          g.strokeStyle = '#2b2622';
+          g.lineWidth = 4.2;
+          g.beginPath();
+          g.moveTo(-10, -30);
+          g.lineTo(13, -3);
+          g.stroke();
+          g.fillStyle = '#c4923a';
+          g.beginPath();
+          g.arc(2, -16, 4.5, 0, Math.PI * 2);
+          g.fill();
+        }
+
+        // 优雅 S 形脖颈与头部
+        g.fillStyle = bodyLight;
+        g.strokeStyle = '#1b1916';
+        g.lineWidth = 2;
+        g.beginPath();
+        g.moveTo(-2, -31);
+        g.quadraticCurveTo(2, -52, 8, -56);
+        g.arc(10, -53, 11.5, -Math.PI * 0.75, Math.PI * 0.45, false);
+        g.quadraticCurveTo(15, -36, 12, -26);
+        g.closePath();
+        g.fill();
+        g.stroke();
+
+        // 冠羽（随风飘逸）
+        g.fillStyle = bodyShade;
+        g.beginPath();
+        g.moveTo(4, -61);
+        g.quadraticCurveTo(-8, -69 + Math.sin(windPhase) * 2.5, -13, -61);
+        g.quadraticCurveTo(-3, -58, 4, -56);
+        g.closePath();
+        g.fill();
+        g.stroke();
+
+        // 武士头盔或红巾束额
+        if (helmet) {
+          g.fillStyle = '#33363b';
+          g.beginPath();
+          g.arc(10, -56, 12, Math.PI, 0, false);
+          g.closePath();
+          g.fill();
+          g.stroke();
+          // 盔缨
+          g.fillStyle = '#9c2c24';
+          g.fillRect(7, -72, 6, 6);
+        } else if (beakVariant === 'red') {
+          g.strokeStyle = '#b4332a';
+          g.lineWidth = 3.2;
+          g.beginPath();
+          g.moveTo(1, -59);
+          g.lineTo(18, -56);
+          g.stroke();
+        }
+
+        // 5. 标志性长喙与大喉囊（红嘴 / 黑嘴 / 黄嘴）
+        g.save();
+        g.translate(18, -53);
+        // 喉囊（下喙柔性袋囊）
+        g.fillStyle = beakPouch;
+        g.strokeStyle = beakStroke;
+        g.lineWidth = 1.6;
+        g.beginPath();
+        g.moveTo(0, 2);
+        g.quadraticCurveTo(18, 17, 41, 4);
+        g.lineTo(44, 1);
+        g.lineTo(0, 0);
+        g.closePath();
+        g.fill();
+        g.stroke();
+
+        // 上喙（笔直长喙 + 钩状喙尖）
+        g.fillStyle = beakTop;
+        g.beginPath();
+        g.moveTo(-1, -4.5);
+        g.lineTo(43, -1.5);
+        g.quadraticCurveTo(48, 0.5, 45, 5);
+        g.lineTo(42, 2.5);
+        g.lineTo(0, 1.5);
+        g.closePath();
+        g.fill();
+        g.stroke();
+
+        // 上喙高光笔触
+        g.strokeStyle = 'rgba(255, 245, 232, 0.45)';
+        g.lineWidth = 1.1;
+        g.beginPath();
+        g.moveTo(4, -2.5);
+        g.lineTo(36, -0.8);
+        g.stroke();
+        g.restore();
+
+        // 6. 传神眉眼
+        g.save();
+        g.translate(14, -55);
+        g.fillStyle = '#ffffff';
+        g.beginPath();
+        g.arc(0, 0, 3.2, 0, Math.PI * 2);
+        g.fill();
+
+        if (expression === 'happy') {
+          // 弯弯笑眼
+          g.strokeStyle = '#181614';
+          g.lineWidth = 2;
+          g.beginPath();
+          g.arc(0, 1, 3.2, Math.PI * 1.1, Math.PI * 1.9);
+          g.stroke();
+        } else {
+          g.fillStyle = '#141210';
+          g.beginPath();
+          g.arc(0.9, 0, 1.8, 0, Math.PI * 2);
+          g.fill();
+          // 眉毛
+          g.strokeStyle = '#141210';
+          g.lineWidth = 1.9;
+          g.beginPath();
+          if (expression === 'angry' || expression === 'hero') {
+            g.moveTo(-4, -4.5);
+            g.lineTo(3.8, -2.2);
+          } else if (expression === 'hurt') {
+            g.moveTo(-4, -2);
+            g.lineTo(3.5, -5);
+          } else {
+            // peace 平和眉眼
+            g.moveTo(-3.5, -4);
+            g.quadraticCurveTo(0, -5.5, 3.5, -4);
+          }
+          g.stroke();
+        }
+        g.restore();
+
+        g.restore(); // end torso local transform
+
+        // 7. 近侧脚蹼（踩近端踏板）
+        if (mounted) {
+          drawLegAndWebbedFoot(rig.pedalNear.x, rig.pedalNear.y, true);
+        } else {
+          const stride = Math.sin(walkPhase) * 6;
+          drawLegAndWebbedFoot(-3 - stride, 0, true);
+        }
+
+        // 8. 近侧手臂/翅膀（持有青龙偃月刀 / 敌方兵器 / 或伸出安抚/拥抱）
+        const shoulderX = hipX - 2;
+        const shoulderY = hipY - 22;
+
+        if (hugPose > 0.02) {
+          // 下车伸翼拥抱姿态
+          g.save();
+          const reachX = shoulderX + 26 * hugPose;
+          const reachY = shoulderY + 4 - 6 * hugPose;
+          g.strokeStyle = bodyLight;
+          g.lineWidth = 7.5;
+          g.lineCap = 'round';
+          g.beginPath();
+          g.moveTo(shoulderX, shoulderY);
+          g.quadraticCurveTo(shoulderX + 14, shoulderY + 6, reachX, reachY);
+          g.stroke();
+          g.strokeStyle = '#1d1b18';
+          g.lineWidth = 1.8;
+          g.stroke();
+          g.restore();
+        } else if (weaponType !== 'none') {
+          // 持兵器手部位置（默认提刀在后时，手向后下方自然垂提，刀身斜向后方）
+          const handX = shoulderX + Math.cos(weaponAngle + 0.4) * 14 - 4;
+          const handY = shoulderY + Math.sin(weaponAngle + 0.4) * 10 + 12;
+
+          // 绘制近侧翼臂
+          g.strokeStyle = bodyLight;
+          g.lineWidth = 7;
+          g.lineCap = 'round';
+          g.lineJoin = 'round';
+          g.beginPath();
+          g.moveTo(shoulderX, shoulderY);
+          g.lineTo((shoulderX + handX) * 0.5 - 3, (shoulderY + handY) * 0.5 + 4);
+          g.lineTo(handX, handY);
+          g.stroke();
+          g.strokeStyle = '#1b1916';
+          g.lineWidth = 1.7;
+          g.stroke();
+
+          // 绘制手中兵器
+          g.save();
+          g.translate(handX, handY);
+          g.rotate(weaponAngle);
+          if (weaponType === 'guandao') {
+            drawGuandao(g, windPhase, weaponSwingVel, slashAlpha);
+          } else {
+            drawEnemyWeapon(g, weaponType, windPhase);
+          }
+          g.restore();
+        } else {
+          // 和平摊开翅膀示意不打（古城门下向黑嘴鹈鹕解释）
+          g.save();
+          g.strokeStyle = bodyLight;
+          g.lineWidth = 7;
+          g.lineCap = 'round';
+          g.beginPath();
+          g.moveTo(shoulderX, shoulderY);
+          g.quadraticCurveTo(shoulderX + 12, shoulderY + 4, shoulderX + 24, shoulderY - 3);
+          g.stroke();
+          g.strokeStyle = '#1b1916';
+          g.lineWidth = 1.7;
+          g.stroke();
+          g.restore();
+        }
+
+        g.restore();
+      }
+
+      // =========================================================================
+      // 水墨特效：刀光、水墨碰撞、地面冲击波、残影、旋风墨环、祥云、对话气泡、击杀播报
+      // =========================================================================
+      function drawInkBurst(g, x, y, age, seed, intensity = 1.0, goldMix = 0) {
+        if (age < 0 || age > 1.2) return;
+        const p = age / 1.2;
+        const alpha = (1 - p) * (1 - p);
+
+        g.save();
+        g.translate(x, y);
+        g.globalAlpha = alpha;
+
+        // 中心爆发墨环
+        const ringR = (12 + easeOutCubic(p) * 92) * intensity;
+        g.strokeStyle = goldMix > 0.5 ? `rgba(218, 158, 52, ${alpha})` : `rgba(24, 22, 20, ${alpha * 0.85})`;
+        g.lineWidth = Math.max(1, (1 - p) * 5 * intensity);
+        g.beginPath();
+        g.arc(0, 0, ringR, 0, Math.PI * 2);
+        g.stroke();
+
+        // 金铁交鸣火花与飞溅墨点
+        const count = 18;
+        for (let i = 0; i < count; i++) {
+          const ang = hash(seed, i * 3) * Math.PI * 2;
+          const dist = (10 + easeOutCubic(p) * (65 + hash(seed, i * 3 + 1) * 75)) * intensity;
+          const sx = Math.cos(ang) * dist;
+          const sy = Math.sin(ang) * dist + p * p * 28;
+          const rad = (2 + hash(seed, i * 3 + 2) * 5.2) * (1 - p * 0.65);
+
+          if (i % 3 === 0) {
+            // 金铁火花线条
+            g.strokeStyle = '#f2b84b';
+            g.lineWidth = 2.2;
+            g.beginPath();
+            g.moveTo(sx * 0.82, sy * 0.82);
+            g.lineTo(sx, sy);
+            g.stroke();
+          } else {
+            g.fillStyle = i % 2 === 0 ? '#181614' : '#9c2d23';
+            g.beginPath();
+            g.arc(sx, sy, rad, 0, Math.PI * 2);
+            g.fill();
+          }
+        }
+        g.restore();
+      }
+
+      function drawGroundShockwave(g, x, groundY, age, intensity = 1.0) {
+        if (age < 0 || age > 1.4) return;
+        const p = age / 1.4;
+        const alpha = (1 - p) * 0.9;
+        g.save();
+        g.translate(x, groundY);
+        g.globalAlpha = alpha;
+
+        // 震地椭圆冲击波
+        const rx = (28 + easeOutCubic(p) * 165) * intensity;
+        const ry = 10 + easeOutCubic(p) * 26;
+        g.strokeStyle = '#1b1815';
+        g.lineWidth = 4.5 * (1 - p);
+        g.beginPath();
+        g.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        g.stroke();
+
+        // 翻涌墨浪碎石
+        for (let i = -5; i <= 5; i++) {
+          if (i === 0) continue;
+          const px = i * 24 * easeOutCubic(p) * intensity;
+          const py = -Math.sin(p * Math.PI) * (25 + Math.abs(i) * 5);
+          g.fillStyle = '#1e1b18';
+          g.beginPath();
+          g.ellipse(px, py, 7 * (1 - p * 0.5), 4 * (1 - p * 0.5), i * 0.3, 0, Math.PI * 2);
+          g.fill();
+        }
+        g.restore();
+      }
+
+      function drawWhirlwindInkRings(g, x, y, t, strength) {
+        if (strength <= 0.02) return;
+        g.save();
+        g.translate(x, y);
+        g.globalAlpha = strength * 0.78;
+        for (let r = 0; r < 3; r++) {
+          g.save();
+          g.rotate(t * (4.5 + r * 1.4) * (r % 2 === 0 ? 1 : -1));
+          g.strokeStyle = r === 1 ? '#9e2a22' : '#1b1917';
+          g.lineWidth = 3.2 - r * 0.6;
+          g.beginPath();
+          g.ellipse(0, 0, 56 + r * 22, 22 + r * 10, 0.35, 0.2, Math.PI * 1.55);
+          g.stroke();
+          g.restore();
+        }
+        g.restore();
+      }
+
+      function drawMoonSlashBeam(g, W, H, age) {
+        if (age < 0 || age > 1.35) return;
+        const p = age / 1.35;
+        const alpha = p < 0.15 ? p / 0.15 : 1 - (p - 0.15) / 0.85;
+        g.save();
+        g.globalAlpha = clamp(alpha, 0, 1);
+
+        // 贯通屏幕的弯月银白+墨黑大刀光
+        g.translate(W * 0.5, H * 0.48);
+        g.rotate(-0.28);
+        const span = Math.max(W, H) * 1.4;
+        const thick = (1 - p) * 34 + 6;
+
+        const grad = g.createLinearGradient(-span / 2, 0, span / 2, 0);
+        grad.addColorStop(0, 'rgba(24, 24, 26, 0)');
+        grad.addColorStop(0.2, 'rgba(24, 24, 26, 0.88)');
+        grad.addColorStop(0.5, 'rgba(255, 250, 232, 0.98)');
+        grad.addColorStop(0.8, 'rgba(24, 24, 26, 0.88)');
+        grad.addColorStop(1, 'rgba(24, 24, 26, 0)');
+
+        g.fillStyle = grad;
+        g.beginPath();
+        g.moveTo(-span * 0.5, 0);
+        g.quadraticCurveTo(0, -thick, span * 0.5, 0);
+        g.quadraticCurveTo(0, thick * 0.45, -span * 0.5, 0);
+        g.fill();
+        g.restore();
+      }
+
+      // 暖金水墨祥云（结局绽放）
+      function drawAuspiciousClouds(g, W, H, groundY, bloom, time) {
+        if (bloom <= 0.01) return;
+        g.save();
+        g.globalAlpha = bloom * 0.82;
+        const spots = [
+          [W * 0.18, H * 0.28, 1.0],
+          [W * 0.82, H * 0.26, 1.05],
+          [W * 0.30, H * 0.42, 0.82],
+          [W * 0.72, H * 0.40, 0.86],
+          [W * 0.50, H * 0.22, 1.15]
+        ];
+        spots.forEach(([cx, cy, s], idx) => {
+          const drift = Math.sin(time * 0.9 + idx) * 10;
+          const sc = s * easeOutBack(clamp(bloom * 1.2 - idx * 0.08, 0, 1));
+          g.save();
+          g.translate(cx + drift, cy);
+          g.scale(sc, sc);
+
+          const cGrad = g.createRadialGradient(0, 0, 4, 0, 0, 68);
+          cGrad.addColorStop(0, 'rgba(244, 198, 96, 0.75)');
+          cGrad.addColorStop(0.65, 'rgba(218, 152, 54, 0.32)');
+          cGrad.addColorStop(1, 'rgba(218, 152, 54, 0)');
+          g.fillStyle = cGrad;
+          g.beginPath();
+          g.arc(0, 0, 68, 0, Math.PI * 2);
+          g.fill();
+
+          // 如意卷云勾线
+          g.strokeStyle = 'rgba(176, 114, 28, 0.72)';
+          g.lineWidth = 2.2;
+          g.lineCap = 'round';
+          g.beginPath();
+          g.arc(-16, 4, 14, Math.PI * 0.7, Math.PI * 2.1);
+          g.arc(4, -4, 17, Math.PI * 1.0, Math.PI * 2.15);
+          g.arc(24, 5, 11, Math.PI * 1.2, Math.PI * 2.3);
+          g.stroke();
+          g.restore();
+        });
+
+        // 飘落金色光点
+        for (let i = 0; i < 24; i++) {
+          const px = hash(i, 71) * W;
+          const py = ((hash(i, 72) * groundY + time * (16 + hash(i, 73) * 18)) % (groundY * 0.95));
+          const r = 1.5 + hash(i, 74) * 2.5;
+          g.fillStyle = 'rgba(235, 176, 62, 0.75)';
+          g.beginPath();
+          g.arc(px, py, r, 0, Math.PI * 2);
+          g.fill();
+        }
+        g.restore();
+      }
+
+      // 古代卷轴水墨对话气泡（无具体人名）
+      function drawSpeechBubble(g, x, y, text, alpha, scale = 1, accent = '#24201c') {
+        if (alpha <= 0.02) return;
+        g.save();
+        g.globalAlpha = clamp(alpha, 0, 1);
+        g.font = `600 ${Math.round(13 * scale)}px "Songti SC", "STSong", serif`;
+        const metrics = g.measureText(text);
+        const padX = 12 * scale;
+        const bw = metrics.width + padX * 2;
+        const bh = 28 * scale;
+        const bx = clamp(x - bw / 2, 12, viewW - bw - 12);
+        const by = Math.max(52, y - bh);
+
+        g.fillStyle = 'rgba(249, 243, 228, 0.95)';
+        g.strokeStyle = accent;
+        g.lineWidth = 1.6;
+        g.beginPath();
+        g.roundRect(bx, by, bw, bh, 8 * scale);
+        g.fill();
+        g.stroke();
+
+        // 气泡小尾巴
+        const tailX = clamp(x, bx + 14, bx + bw - 14);
+        g.beginPath();
+        g.moveTo(tailX - 5, by + bh - 1);
+        g.lineTo(tailX, by + bh + 7 * scale);
+        g.lineTo(tailX + 5, by + bh - 1);
+        g.closePath();
+        g.fillStyle = 'rgba(249, 243, 228, 0.95)';
+        g.fill();
+        g.stroke();
+
+        g.fillStyle = '#1b1815';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText(text, bx + bw / 2, by + bh / 2 + 1);
+        g.restore();
+      }
+
+      // 醒目击杀播报（First Blood -> Double Kill -> Triple Kill -> Quadra Kill -> Penta Kill -> Hexa Kill -> Ace）
+      function drawKillBanner(g, label, age, W, H) {
+        if (age < 0 || age > 3.2) return;
+        const inP = clamp(age / 0.26, 0, 1);
+        const outP = age > 2.35 ? 1 - clamp((age - 2.35) / 0.85, 0, 1) : 1;
+        const popScale = age < 0.26 ? lerp(2.15, 1.0, easeOutBack(inP)) : 1.0;
+
+        g.save();
+        g.translate(W * 0.5, H * 0.25);
+        g.scale(popScale, popScale);
+        g.globalAlpha = outP;
+
+        const fontSize = clamp(Math.round(Math.min(W * 0.088, 44)), 24, 44);
+        g.font = `900 ${fontSize}px Georgia, "Times New Roman", serif`;
+        const tw = g.measureText(label).width;
+
+        // 背后狂草墨迹横扫刷痕
+        g.fillStyle = 'rgba(20, 18, 16, 0.86)';
+        g.beginPath();
+        g.moveTo(-tw * 0.68, -fontSize * 0.54);
+        g.quadraticCurveTo(0, -fontSize * 0.68, tw * 0.68, -fontSize * 0.45);
+        g.lineTo(tw * 0.62, fontSize * 0.52);
+        g.quadraticCurveTo(0, fontSize * 0.65, -tw * 0.65, fontSize * 0.48);
+        g.closePath();
+        g.fill();
+
+        // 两侧朱红印痕点缀
+        g.fillStyle = '#c4342b';
+        g.fillRect(-tw * 0.68 - 8, -fontSize * 0.44, 5, fontSize * 0.88);
+        g.fillRect(tw * 0.66 + 3, -fontSize * 0.44, 5, fontSize * 0.88);
+
+        // 主文字描边 + 暖金朱红渐变
+        const tGrad = g.createLinearGradient(0, -fontSize * 0.45, 0, fontSize * 0.45);
+        tGrad.addColorStop(0, '#fff4dc');
+        tGrad.addColorStop(0.5, '#f0be5b');
+        tGrad.addColorStop(1, '#d84534');
+
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.lineWidth = 4;
+        g.strokeStyle = '#181412';
+        g.strokeText(label, 0, 2);
+        g.fillStyle = tGrad;
+        g.fillText(label, 0, 2);
+        g.restore();
+      }
+
+      // =========================================================================
+      // 剧场导演状态机：根据绝对时间 t 计算全部角色、背景、特效的确定性姿态
+      // =========================================================================
+      function evaluateScene(t) {
+        // 骑行里程积分（战时疾驰，古城门下缓停，团圆时静止）
+        let rideSpeed = 1.0;
+        if (t < 2.5) rideSpeed = smoothstep(0, 2.5, t) * 0.9;
+        else if (t >= 74 && t < 78) rideSpeed = 1.0 - smoothstep(74, 78, t) * 0.88;
+        else if (t >= 78 && t < 90) rideSpeed = 0.04;
+        else if (t >= 90) rideSpeed = 0;
+
+        // 第3关 41.0s~42.1s 重斧慢动作戏剧张力
+        const inSlowMo = t >= 41.05 && t <= 42.15;
+        const slowMoFactor = inSlowMo ? 0.25 : 1.0;
+
+        // 确定性里程（积分分段近似，保证 seek(t) 完全一致）
+        let distance = 0;
+        if (t <= 74) {
+          distance = Math.max(0, t - 0.8) * 195;
+        } else if (t <= 78) {
+          distance = 73.2 * 195 + (t - 74) * 90;
+        } else {
+          distance = 73.2 * 195 + 4 * 90;
+        }
+
+        // 主角位置与青龙偃月刀挥砍角（默认 -2.58 rad：刀身稳稳在后！）
+        let heroX = -155; // 相对画布中心的逻辑坐标
+        let heroY = 0;
+        let heroWeaponType = 'guandao';
+        let heroWeaponAngle = -2.58 + Math.sin(t * 5.2) * 0.03; // 刀身在后
+        let heroSwingVel = 0;
+        let heroSlashAlpha = 0;
+        let heroExpression = 'hero';
+        let heroMounted = true;
+        let heroBikeKickstand = false;
+        let heroBikeOffset = 0;
+        let heroHug = 0;
+        let heroFacing = 1;
+        let heroWalkPhase = 0;
+
+        // 序幕渐入
+        if (t < 3.2) {
+          heroX = lerp(-430, -155, easeOutCubic(t / 3.2));
+        }
+
+        // 五波六将敌方设定
+        const enemies = [];
+        let activeBanner = null;
+        let activeBannerAge = -1;
+        let camShake = 0;
+        let whirlwind = null;
+        let moonBeamAge = -1;
+        const bursts = [];
+        const shockwaves = [];
+        const bubbles = [];
+
+        // 辅助函数：波次单敌通用斩落模型
+        function evalWaveDuel(waveCfg) {
+          const {
+            startT, clashT, killT, endT,
+            weaponType, helmet, scarf,
+            attackStyle, bannerText
+          } = waveCfg;
+          if (t < startT || t > endT) return;
+
+          const approachP = clamp((t - startT) / (clashT - startT), 0, 1);
+          const isKilled = t >= killT;
+
+          // 主角前冲与挥刀
+          if (t >= clashT - 0.9 && t < killT + 0.9) {
+            const duelP = clamp((t - (clashT - 0.9)) / (killT - clashT + 1.5), 0, 1);
+            heroX = lerp(-155, -70, Math.sin(duelP * Math.PI));
+          }
+
+          if (t >= clashT - 0.55 && t <= killT + 0.45) {
+            const swingP = clamp((t - (clashT - 0.55)) / (killT - clashT + 0.8), 0, 1);
+            if (attackStyle === 'backhand') {
+              heroWeaponAngle = lerp(-2.58, 0.35, Math.sin(swingP * Math.PI));
+            } else if (attackStyle === 'heavy') {
+              heroWeaponAngle = swingP < 0.45
+                ? lerp(-2.58, -0.75, swingP / 0.45)
+                : lerp(-0.75, 0.42, (swingP - 0.45) / 0.55);
+            } else {
+              heroWeaponAngle = lerp(-2.58, 0.22, Math.sin(swingP * Math.PI));
+            }
+            heroSwingVel = 1.6;
+            heroSlashAlpha = Math.sin(swingP * Math.PI);
+          }
+
+          // 敌方位置与被斩飞抛物线
+          let ex = lerp(380, 62, easeOutCubic(approachP));
+          let ey = 0;
+          let eTilt = 0;
+          let eWeaponAngle = -0.35 + Math.sin(t * 7) * 0.08;
+          let eExpr = 'angry';
+          let eAlpha = 1;
+          let eMounted = true;
+
+          if (t >= clashT - 0.4 && t < killT) {
+            eWeaponAngle = lerp(-0.35, -1.25, Math.sin(((t - clashT + 0.4) / (killT - clashT + 0.4)) * Math.PI));
+          }
+
+          if (isKilled) {
+            const kAge = t - killT;
+            const flyP = clamp(kAge / 1.4, 0, 1);
+            ex = 62 + flyP * 260;
+            ey = -Math.sin(flyP * Math.PI) * 95 + flyP * 32;
+            eTilt = flyP * 1.45;
+            eExpr = 'hurt';
+            eAlpha = 1 - smoothstep(0.75, 1.35, kAge);
+            eMounted = flyP < 0.25;
+            if (kAge < 3.2) {
+              activeBanner = bannerText;
+              activeBannerAge = kAge;
+            }
+          }
+
+          // 残影（第4关）
+          if (attackStyle === 'afterimage' && !isKilled && approachP > 0.35) {
+            for (let gIdx = 1; gIdx <= 3; gIdx++) {
+              enemies.push({
+                x: ex + gIdx * 28,
+                y: ey - Math.sin(t * 14 + gIdx) * 8,
+                facing: -1,
+                beakVariant: 'enemy',
+                weaponType,
+                weaponAngle: eWeaponAngle,
+                expression: 'angry',
+                scarfColor: scarf,
+                helmet,
+                mounted: true,
+                alpha: 0.22 / gIdx,
+                tilt: 0
+              });
+            }
+          }
+
+          if (eAlpha > 0.02) {
+            enemies.push({
+              x: ex,
+              y: ey,
+              facing: -1,
+              beakVariant: 'enemy',
+              weaponType,
+              weaponAngle: eWeaponAngle,
+              expression: eExpr,
+              scarfColor: scarf,
+              helmet,
+              mounted: eMounted,
+              alpha: eAlpha,
+              tilt: eTilt
+            });
+          }
+        }
+
+        // 第一波（1 敌，大刀） -> First Blood
+        evalWaveDuel({
+          startT: 12.2, clashT: 16.7, killT: 17.6, endT: 21.5,
+          weaponType: 'broadsword', helmet: true, scarf: '#485258',
+          attackStyle: 'slash', bannerText: 'First Blood'
+        });
+
+        // 第二波（2 敌，双戟与长枪） -> Double Kill & Triple Kill
+        if (t >= 22.0 && t <= 35.5) {
+          // 敌 2A：双戟（先挑飞）
+          const aKill = 27.3;
+          if (t <= 29.8) {
+            const pA = clamp((t - 22.2) / (26.6 - 22.2), 0, 1);
+            let ax = lerp(360, 48, easeOutCubic(pA));
+            let ay = 0;
+            let aTilt = 0;
+            let aAlpha = 1;
+            if (t >= aKill) {
+              const ka = t - aKill;
+              const fp = clamp(ka / 1.4, 0, 1);
+              ax = 48 + fp * 170;
+              ay = -Math.sin(fp * Math.PI) * 145;
+              aTilt = -fp * 2.1;
+              aAlpha = 1 - smoothstep(0.8, 1.35, ka);
+              if (t < 29.85) {
+                activeBanner = 'Double Kill';
+                activeBannerAge = ka;
+              }
+            }
+            if (aAlpha > 0.02) {
+              enemies.push({
+                x: ax, y: ay, facing: -1, beakVariant: 'enemy',
+                weaponType: 'twinhalberd', weaponAngle: -0.5,
+                expression: t >= aKill ? 'hurt' : 'angry',
+                scarfColor: '#56473d', helmet: true, mounted: t < aKill,
+                alpha: aAlpha, tilt: aTilt
+              });
+            }
+          }
+
+          // 敌 2B：长枪（紧随其后，主角回身横扫斩落）
+          const bKill = 29.9;
+          const pB = clamp((t - 23.4) / (29.2 - 23.4), 0, 1);
+          let bx = lerp(450, 74, easeOutCubic(pB));
+          let by = 0;
+          let bTilt = 0;
+          let bAlpha = 1;
+          if (t >= bKill) {
+            const kb = t - bKill;
+            const fp = clamp(kb / 1.45, 0, 1);
+            bx = 74 + fp * 270;
+            by = -Math.sin(fp * Math.PI) * 90 + fp * 25;
+            bTilt = fp * 1.5;
+            bAlpha = 1 - smoothstep(0.8, 1.4, kb);
+            activeBanner = 'Triple Kill';
+            activeBannerAge = kb;
+          }
+          if (bAlpha > 0.02) {
+            enemies.push({
+              x: bx, y: by, facing: -1, beakVariant: 'enemy',
+              weaponType: 'spear', weaponAngle: -0.15,
+              expression: t >= bKill ? 'hurt' : 'angry',
+              scarfColor: '#7a2e28', helmet: true, mounted: t < bKill,
+              alpha: bAlpha, tilt: bTilt
+            });
+          }
+
+          // 主角双连斩动作
+          if (t >= 26.0 && t <= 30.6) {
+            if (t < 28.1) {
+              const sp = clamp((t - 26.0) / 1.8, 0, 1);
+              heroX = lerp(-155, -80, Math.sin(sp * Math.PI));
+              heroWeaponAngle = lerp(-2.58, -0.45, Math.sin(sp * Math.PI));
+              heroSlashAlpha = Math.sin(sp * Math.PI);
+              heroSwingVel = 1.7;
+            } else {
+              const sp = clamp((t - 28.4) / 1.9, 0, 1);
+              heroX = lerp(-155, -62, Math.sin(sp * Math.PI));
+              heroWeaponAngle = lerp(-2.58, 0.35, Math.sin(sp * Math.PI));
+              heroSlashAlpha = Math.sin(sp * Math.PI);
+              heroSwingVel = 2.0;
+            }
+          }
+        }
+
+        // 第三波（1 敌，重斧，力劈华山 + 慢动作震地） -> Quadra Kill
+        evalWaveDuel({
+          startT: 36.2, clashT: 41.0, killT: 42.6, endT: 47.5,
+          weaponType: 'axe', helmet: true, scarf: '#3f342d',
+          attackStyle: 'heavy', bannerText: 'Quadra Kill'
+        });
+
+        // 第四波（1 敌，长鞭/双锏，残影 + 旋风墨环） -> Penta Kill
+        evalWaveDuel({
+          startT: 48.2, clashT: 52.8, killT: 54.4, endT: 59.5,
+          weaponType: 'whip', helmet: false, scarf: '#513748',
+          attackStyle: 'afterimage', bannerText: 'Penta Kill'
+        });
+        if (t >= 52.2 && t <= 55.2) {
+          whirlwind = {
+            x: -10,
+            y: -54,
+            strength: Math.sin(clamp((t - 52.2) / 3.0, 0, 1) * Math.PI)
+          };
+        }
+
+        // 第五波（1 敌，画戟，月下终极对决 + 弯月刀光贯通屏幕） -> Hexa Kill
+        evalWaveDuel({
+          startT: 60.2, clashT: 65.5, killT: 67.3, endT: 73.5,
+          weaponType: 'halberd', helmet: true, scarf: '#8f251e',
+          attackStyle: 'heavy', bannerText: 'Hexa Kill'
+        });
+        if (t >= 67.15 && t <= 68.55) {
+          moonBeamAge = t - 67.15;
+        }
+
+        // 碰撞爆发、震地波与屏幕震动计算
+        CLASH_EVENTS.forEach((ev, idx) => {
+          const age = t - ev.t;
+          if (age >= 0 && age < 1.3) {
+            if (ev.type === 'clash' || ev.type === 'heavyClash' || ev.type === 'kill' || ev.type === 'moonSlash') {
+              const bx = ev.t > 80 ? -185 : -10;
+              bursts.push({ x: bx, y: -58, age, seed: idx * 31 + 7, intensity: ev.intensity });
+              if (age < 0.32) camShake = Math.max(camShake, ev.intensity * 9 * (1 - age / 0.32));
+            }
+            if (ev.type === 'heavyClash' || ev.t === 42.6 || ev.t === 67.3) {
+              shockwaves.push({ x: -10, age, intensity: ev.intensity });
+            }
+          }
+        });
+
+        // =========================================================================
+        // 古城池下高潮（74s - 106s）：黑嘴对峙 -> 收刀解释 -> 偷袭反杀 Ace -> 双双下车拥抱 -> 黄嘴加入三鹕相拥
+        // =========================================================================
+        let cityGateX = null;
+        let warmGlow = 0;
+        let auspiciousBloom = 0;
+        let blackPelican = null;
+        let yellowPelican = null;
+
+        if (t >= 73.5) {
+          const gateIn = smoothstep(73.5, 78.0, t);
+          cityGateX = lerp(440, 185, gateIn);
+
+          // 主角进入城下位置
+          if (t >= 74 && t < 90) {
+            heroX = lerp(-155, -110, smoothstep(74, 78, t));
+          }
+
+          // 1) 黑嘴骑车鹈鹕从城门驶出并怒目持械对峙
+          let bx = lerp(240, 82, smoothstep(74.8, 78.2, t));
+          let bMounted = true;
+          let bKickstand = false;
+          let bBikeOffset = 0;
+          let bWeapon = 'halberd';
+          let bWeaponAngle = -0.35;
+          let bExpr = 'angry';
+          let bHug = 0;
+          let bFacing = -1;
+          let bWalk = 0;
+
+          // 主角收刀、不愿交战、开口解释（主角先劝和，黑嘴仍疑虑怒喝）
+          if (t >= 78.2 && t < 84.5) {
+            heroWeaponType = 'none'; // 收刀在身侧，伸出翅膀解释
+            heroExpression = 'peace';
+            bubbles.push({
+              x: heroX - 4,
+              y: -146,
+              text: '莫要误会，我无意与你相争',
+              alpha: smoothstep(78.3, 78.8, t) * (1 - smoothstep(82.4, 83.2, t)),
+              accent: '#b4332a'
+            });
+            bubbles.push({
+              x: bx + 8,
+              y: -112,
+              text: '休得狡辩！看戟！',
+              alpha: smoothstep(80.1, 80.7, t) * (1 - smoothstep(83.6, 84.3, t)),
+              accent: '#23262b'
+            });
+          }
+
+          // 2) 身后追来第7个敌方骑车鹈鹕偷袭（84.2s - 89.2s）-> 主角反手一刀斩杀 Ace！
+          if (t >= 84.2 && t <= 89.4) {
+            const ambushKill = 86.2;
+            const pAmb = clamp((t - 84.2) / (ambushKill - 84.2), 0, 1);
+            let ax = lerp(-410, -182, easeOutCubic(pAmb));
+            let ay = 0;
+            let aTilt = 0;
+            let aAlpha = 1;
+
+            if (t >= 85.2 && t <= 87.2) {
+              // 主角迅速转身/反手挥动青龙偃月刀向后劈砍！
+              heroWeaponType = 'guandao';
+              heroExpression = 'hero';
+              const sp = clamp((t - 85.2) / 1.5, 0, 1);
+              heroWeaponAngle = lerp(-2.58, -3.28, Math.sin(sp * Math.PI));
+              heroSlashAlpha = Math.sin(sp * Math.PI);
+              heroSwingVel = 2.2;
+            } else if (t < 85.2) {
+              heroWeaponType = 'none';
+              heroExpression = 'peace';
+            }
+
+            if (t >= ambushKill) {
+              const ka = t - ambushKill;
+              const fp = clamp(ka / 1.4, 0, 1);
+              ax = -182 - fp * 210;
+              ay = -Math.sin(fp * Math.PI) * 110 + fp * 25;
+              aTilt = -fp * 1.6;
+              aAlpha = 1 - smoothstep(0.8, 1.35, ka);
+              activeBanner = 'Ace';
+              activeBannerAge = ka;
+            }
+
+            if (aAlpha > 0.02) {
+              enemies.push({
+                x: ax, y: ay, facing: 1, beakVariant: 'enemy',
+                weaponType: 'spear', weaponAngle: -0.15,
+                expression: t >= ambushKill ? 'hurt' : 'angry',
+                scarfColor: '#5c2b26', helmet: true, mounted: t < ambushKill,
+                alpha: aAlpha, tilt: aTilt
+              });
+            }
+          }
+
+          // 黑嘴豁然开朗、原谅主角
+          if (t >= 87.6 && t < 91.2) {
+            heroWeaponType = 'guandao';
+            heroWeaponAngle = -2.58;
+            heroExpression = 'peace';
+            bExpr = 'peace';
+            bWeapon = 'none';
+            bubbles.push({
+              x: bx - 10,
+              y: -130,
+              text: '方才是我错怪了你……',
+              alpha: smoothstep(87.8, 88.4, t) * (1 - smoothstep(90.6, 91.2, t)),
+              accent: '#23262b'
+            });
+          }
+
+          // 3) 90s - 95s: 两人双双下车，走近深情拥抱！
+          if (t >= 90.0) {
+            const dismountP = smoothstep(90.0, 91.6, t);
+            const walkP = smoothstep(91.2, 93.4, t);
+            const hugP = smoothstep(92.8, 94.2, t);
+
+            heroMounted = dismountP < 0.35;
+            heroBikeKickstand = true;
+            heroBikeOffset = lerp(0, -118, walkP);
+            heroX = lerp(-110, -24, walkP);
+            heroWeaponType = 'none';
+            heroExpression = hugP > 0.3 ? 'happy' : 'peace';
+            heroHug = hugP;
+            heroWalkPhase = walkP * 14;
+
+            bMounted = dismountP < 0.35;
+            bKickstand = true;
+            bBikeOffset = lerp(0, -96, walkP); // 在facing=-1坐标系下为向右退
+            bx = lerp(82, 22, walkP);
+            bWeapon = 'none';
+            bExpr = hugP > 0.3 ? 'happy' : 'peace';
+            bHug = hugP;
+            bWalk = walkP * 14;
+            warmGlow = smoothstep(91.0, 96.0, t);
+          }
+
+          // 4) 94.5s - 106s: 正常黄嘴骑车鹈鹕赶来 -> 下车 -> 三个鹈鹕开心相拥！
+          if (t >= 94.0) {
+            const yArrive = smoothstep(94.0, 96.8, t);
+            const yDismount = smoothstep(96.8, 97.8, t);
+            const yWalk = smoothstep(97.5, 99.3, t);
+            const yHug = smoothstep(98.8, 100.0, t);
+
+            let yx = lerp(390, 148, easeOutCubic(yArrive));
+            yx = lerp(yx, 48, yWalk);
+            const yMounted = yDismount < 0.35;
+            const yKickstand = !yMounted;
+            const yBikeOffset = lerp(0, -140, yWalk);
+
+            // 若黄嘴加入，黑嘴和红嘴微调空间形成三人温暖相拥圈
+            if (t >= 98.0) {
+              const shift = smoothstep(98.0, 99.6, t);
+              heroX = lerp(-24, -44, shift);
+              bx = lerp(22, 2, shift);
+            }
+
+            yellowPelican = {
+              x: yx,
+              y: 0,
+              facing: -1,
+              beakVariant: 'yellow',
+              mounted: yMounted,
+              bikeKickstand: yKickstand,
+              bikeXOffset: yBikeOffset,
+              weaponType: 'none',
+              expression: 'happy',
+              scarfColor: '#d99a32',
+              hugPose: yHug,
+              walkPhase: yWalk * 12,
+              wheelAngle: yArrive * 24
+            };
+
+            if (t >= 96.4 && t <= 101.2) {
+              bubbles.push({
+                x: 0,
+                y: -136,
+                text: '千里风尘，终于重逢相聚！',
+                alpha: smoothstep(96.6, 97.3, t) * (1 - smoothstep(100.4, 101.2, t)),
+                accent: '#c88c28'
+              });
+            }
+
+            auspiciousBloom = smoothstep(98.2, 102.0, t);
+          }
+
+          blackPelican = {
+            x: bx,
+            y: 0,
+            facing: bFacing,
+            beakVariant: 'black',
+            mounted: bMounted,
+            bikeKickstand: bKickstand,
+            bikeXOffset: bBikeOffset,
+            weaponType: bWeapon,
+            weaponAngle: bWeaponAngle,
+            expression: bExpr,
+            scarfColor: '#363b42',
+            hugPose: bHug,
+            walkPhase: bWalk,
+            wheelAngle: distance * 0.045
+          };
+        }
+
+        // 背景地貌权重计算（5个阶段平滑过渡）
+        const phaseBamboo = 1 - smoothstep(14, 21, t);
+        const phaseMountain = smoothstep(14, 21, t) * (1 - smoothstep(31, 37, t));
+        const phaseFerry = smoothstep(31, 37, t) * (1 - smoothstep(49, 55, t));
+        const phaseGorge = smoothstep(49, 55, t) * (1 - smoothstep(71, 76, t));
+        const phaseCity = smoothstep(71, 76, t);
+
+        return {
+          t,
+          rideSpeed,
+          slowMoFactor,
+          inSlowMo,
+          distance,
+          wheelAngle: distance * 0.048,
+          pedalAngle: distance * 0.045,
+          hero: {
+            x: heroX,
+            y: heroY,
+            facing: heroFacing,
+            beakVariant: 'red',
+            mounted: heroMounted,
+            bikeKickstand: heroBikeKickstand,
+            bikeXOffset: heroBikeOffset,
+            weaponType: heroWeaponType,
+            weaponAngle: heroWeaponAngle,
+            weaponSwingVel: heroSwingVel,
+            slashAlpha: heroSlashAlpha,
+            expression: heroExpression,
+            scarfColor: '#b4332a',
+            armorBand: true,
+            hugPose: heroHug,
+            walkPhase: heroWalkPhase
+          },
+          enemies,
+          blackPelican,
+          yellowPelican,
+          cityGateX,
+          warmGlow,
+          auspiciousBloom,
+          activeBanner,
+          activeBannerAge,
+          camShake,
+          whirlwind,
+          moonBeamAge,
+          bursts,
+          shockwaves,
+          bubbles,
+          biomes: {
+            bamboo: phaseBamboo,
+            mountain: phaseMountain,
+            ferry: phaseFerry,
+            gorge: phaseGorge,
+            city: phaseCity
+          }
+        };
+      }
+
+      // =========================================================================
+      // 全画幅渲染管线
+      // =========================================================================
+      function renderScene(t) {
+        const state = evaluateScene(t);
+        const W = viewW;
+        const H = viewH;
+
+        ctx.save();
+        ctx.scale(dpr, dpr);
+
+        // 1. 宣纸底纹铺满
+        if (paperCanvas) {
+          ctx.drawImage(paperCanvas, 0, 0, W, H);
+        } else {
+          ctx.fillStyle = '#f2ead7';
+          ctx.fillRect(0, 0, W, H);
+        }
+
+        // 团圆结局暖金纸色渲染 & 月下峡谷幽蓝墨色渲染
+        if (state.biomes.gorge > 0.05) {
+          ctx.fillStyle = `rgba(38, 46, 58, ${0.14 * state.biomes.gorge})`;
+          ctx.fillRect(0, 0, W, H);
+        }
+        if (state.auspiciousBloom > 0.02) {
+          const goldWash = ctx.createRadialGradient(W * 0.5, H * 0.45, 20, W * 0.5, H * 0.5, Math.max(W, H) * 0.72);
+          goldWash.addColorStop(0, `rgba(255, 214, 128, ${0.28 * state.auspiciousBloom})`);
+          goldWash.addColorStop(1, 'rgba(244, 196, 102, 0)');
+          ctx.fillStyle = goldWash;
+          ctx.fillRect(0, 0, W, H);
+        }
+
+        // 镜头震动偏移
+        if (state.camShake > 0.2) {
+          const sx = (Math.sin(t * 95) * 0.7) * state.camShake;
+          const sy = (Math.cos(t * 112) * 0.7) * state.camShake;
+          ctx.translate(sx, sy);
+        }
+
+        // 响应式舞台基准线与缩放（确保手机竖屏、iframe 小窗与横屏大屏皆构图均衡）
+        const groundY = H < 480 ? H * 0.73 : H * 0.69;
+        const stageScale = clamp(Math.min(W / 660, H / 450), 0.56, 1.32);
+
+        // 2. 天空太阳 / 月亮与云雾
+        const moonAlpha = clamp(state.biomes.gorge * 1.15, 0, 1);
+        const sunAlpha = 1 - moonAlpha * 0.85;
+        if (sunAlpha > 0.05) {
+          ctx.save();
+          ctx.globalAlpha = sunAlpha * 0.65;
+          const sunX = W * 0.78;
+          const sunY = H * 0.20;
+          const sGrad = ctx.createRadialGradient(sunX, sunY, 6, sunX, sunY, 54);
+          sGrad.addColorStop(0, 'rgba(205, 74, 52, 0.55)');
+          sGrad.addColorStop(0.55, 'rgba(218, 126, 72, 0.22)');
+          sGrad.addColorStop(1, 'rgba(218, 126, 72, 0)');
+          ctx.fillStyle = sGrad;
+          ctx.beginPath();
+          ctx.arc(sunX, sunY, 54, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        if (moonAlpha > 0.05) {
+          ctx.save();
+          ctx.globalAlpha = moonAlpha * 0.9;
+          const mx = W * 0.76;
+          const my = H * 0.22;
+          const mHalo = ctx.createRadialGradient(mx, my, 18, mx, my, 82);
+          mHalo.addColorStop(0, 'rgba(255, 251, 236, 0.95)');
+          mHalo.addColorStop(0.45, 'rgba(240, 235, 215, 0.35)');
+          mHalo.addColorStop(1, 'rgba(240, 235, 215, 0)');
+          ctx.fillStyle = mHalo;
+          ctx.beginPath();
+          ctx.arc(mx, my, 82, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fdf9ec';
+          ctx.beginPath();
+          ctx.arc(mx, my, 27, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // 远天飞鸟群（人字形大雁）
+        ctx.save();
+        ctx.strokeStyle = 'rgba(34, 32, 29, 0.58)';
+        ctx.lineWidth = 1.6;
+        const flockX = ((W + 160) - (t * 24) % (W + 240));
+        const flockY = H * 0.17;
+        for (let b = 0; b < 5; b++) {
+          const bx = flockX + b * 18;
+          const by = flockY + Math.abs(b - 2) * 8 + Math.sin(t * 5 + b) * 2.5;
+          const flap = Math.sin(t * 7 + b * 0.8) * 4;
+          ctx.beginPath();
+          ctx.moveTo(bx - 7, by + flap);
+          ctx.quadraticCurveTo(bx - 3, by - 4, bx, by);
+          ctx.quadraticCurveTo(bx + 3, by - 4, bx + 7, by + flap);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // 3. 多层水墨远山近岭（视差滚动）
+        const mountainAmp = (65 + state.biomes.mountain * 60 + state.biomes.gorge * 45) * stageScale;
+        drawInkRidge(
+          ctx, 0, W, groundY - 36 * stageScale, mountainAmp, 1.3,
+          state.distance * 0.08,
+          'rgba(130, 128, 120, 0.28)', null
+        );
+        drawInkRidge(
+          ctx, 0, W, groundY - 14 * stageScale, mountainAmp * 0.72, 4.7,
+          state.distance * 0.22,
+          'rgba(78, 76, 70, 0.36)', 'rgba(40, 38, 34, 0.2)'
+        );
+
+        // 山腰云雾带
+        ctx.save();
+        const mistGrad = ctx.createLinearGradient(0, groundY - 85 * stageScale, 0, groundY);
+        mistGrad.addColorStop(0, 'rgba(242, 234, 215, 0)');
+        mistGrad.addColorStop(0.65, 'rgba(242, 234, 215, 0.48)');
+        mistGrad.addColorStop(1, 'rgba(242, 234, 215, 0.08)');
+        ctx.fillStyle = mistGrad;
+        ctx.fillRect(0, groundY - 90 * stageScale, W, 92 * stageScale);
+        ctx.restore();
+
+        // 4. 中景文化建筑与植物（随里程切换：竹林/亭台/松树/芦苇/栈道/古城池）
+        const midSpan = W + 340;
+        if (state.biomes.bamboo > 0.05) {
+          for (let i = 0; i < 6; i++) {
+            const x = ((i * 210 - (state.distance * 0.48)) % midSpan + midSpan) % midSpan - 120;
+            drawBambooCluster(ctx, x, groundY - 4, (130 + (i % 2) * 35) * stageScale, 0.78 * state.biomes.bamboo, t * 2.1 + i);
+          }
+        }
+        if (state.biomes.mountain > 0.05) {
+          for (let i = 0; i < 4; i++) {
+            const x = ((i * 310 - (state.distance * 0.42)) % midSpan + midSpan) % midSpan - 120;
+            if (i === 1) drawPavilion(ctx, x, groundY - 26 * stageScale, stageScale * 0.85, 0.82 * state.biomes.mountain);
+            else drawPineTree(ctx, x, groundY - 4, stageScale * 0.9, 0.82 * state.biomes.mountain);
+          }
+        }
+        if (state.biomes.ferry > 0.05) {
+          for (let i = 0; i < 5; i++) {
+            const x = ((i * 250 - (state.distance * 0.45)) % midSpan + midSpan) % midSpan - 100;
+            drawWillow(ctx, x, groundY - 2, stageScale * 0.95, 0.84 * state.biomes.ferry, t * 1.8 + i);
+          }
+        }
+        if (state.biomes.gorge > 0.05) {
+          // 峡谷栈道木桩与悬崖栏杆
+          ctx.save();
+          ctx.globalAlpha = 0.82 * state.biomes.gorge;
+          ctx.strokeStyle = '#2b241d';
+          ctx.lineWidth = 3 * stageScale;
+          ctx.beginPath();
+          ctx.moveTo(0, groundY - 24 * stageScale);
+          ctx.lineTo(W, groundY - 24 * stageScale);
+          ctx.stroke();
+          for (let i = 0; i < 12; i++) {
+            const px = ((i * 110 - (state.distance * 0.65)) % midSpan + midSpan) % midSpan - 60;
+            ctx.fillStyle = '#2a221b';
+            ctx.fillRect(px, groundY - 30 * stageScale, 5 * stageScale, 32 * stageScale);
+          }
+          ctx.restore();
+        }
+
+        // 古代城池（古城门高潮与大团圆）
+        if (state.cityGateX !== null) {
+          const gateScreenX = W * 0.5 + state.cityGateX * stageScale;
+          drawAncientCityGate(ctx, gateScreenX, groundY, stageScale * 0.96, state.warmGlow);
+        }
+
+        // 5. 地面古道与江河水波倒影区
+        ctx.save();
+        // 古道土石带
+        const roadGrad = ctx.createLinearGradient(0, groundY - 4, 0, groundY + 18 * stageScale);
+        roadGrad.addColorStop(0, '#cfc2a6');
+        roadGrad.addColorStop(1, '#b5a689');
+        ctx.fillStyle = roadGrad;
+        ctx.fillRect(0, groundY - 3, W, 20 * stageScale);
+
+        ctx.strokeStyle = 'rgba(26, 24, 22, 0.72)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, groundY);
+        ctx.lineTo(W, groundY);
+        ctx.stroke();
+
+        // 路面移动石板纹理
+        ctx.strokeStyle = 'rgba(42, 36, 30, 0.25)';
+        ctx.lineWidth = 1.3;
+        for (let i = 0; i < 14; i++) {
+          const sx = ((i * 95 - state.distance) % (W + 120) + (W + 120)) % (W + 120) - 60;
+          ctx.beginPath();
+          ctx.moveTo(sx, groundY + 5 * stageScale);
+          ctx.lineTo(sx + 28 * stageScale, groundY + 5 * stageScale);
+          ctx.stroke();
+        }
+
+        // 江河水波面（路面以下）
+        const riverTop = groundY + 16 * stageScale;
+        const riverGrad = ctx.createLinearGradient(0, riverTop, 0, H);
+        riverGrad.addColorStop(0, 'rgba(182, 178, 166, 0.52)');
+        riverGrad.addColorStop(1, 'rgba(136, 134, 126, 0.72)');
+        ctx.fillStyle = riverGrad;
+        ctx.fillRect(0, riverTop, W, H - riverTop);
+
+        // 水波横向墨线倒影
+        ctx.strokeStyle = 'rgba(42, 46, 48, 0.22)';
+        ctx.lineWidth = 1.2;
+        for (let r = 0; r < 14; r++) {
+          const ry = riverTop + 8 + r * ((H - riverTop) / 14);
+          const rx = ((r * 137 - state.distance * 0.55) % (W + 180) + (W + 180)) % (W + 180) - 90;
+          const rw = (36 + (r % 3) * 28) * stageScale;
+          ctx.beginPath();
+          ctx.moveTo(rx, ry);
+          ctx.lineTo(rx + rw, ry);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // 6. 舞台角色层（坐标系原点移至画布中心地面 groundY）
+        ctx.save();
+        ctx.translate(W * 0.5, groundY);
+        ctx.scale(stageScale, stageScale);
+
+        // 水面人物朦胧倒影
+        ctx.save();
+        ctx.translate(0, 22);
+        ctx.scale(1, -0.34);
+        ctx.globalAlpha = 0.14;
+        ctx.fillStyle = '#1c1a17';
+        ctx.beginPath();
+        ctx.ellipse(state.hero.x, -42, 42, 34, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // 旋风墨环特效
+        if (state.whirlwind) {
+          drawWhirlwindInkRings(ctx, state.whirlwind.x, state.whirlwind.y, t, state.whirlwind.strength);
+        }
+
+        // 震地波特效
+        state.shockwaves.forEach(sw => {
+          drawGroundShockwave(ctx, sw.x, 0, sw.age, sw.intensity);
+        });
+
+        // 敌方骑车鹈鹕们
+        state.enemies.forEach(en => {
+          ctx.save();
+          ctx.globalAlpha = en.alpha;
+          ctx.translate(en.x, en.y);
+          ctx.rotate(en.tilt || 0);
+          drawPelicanCharacter(ctx, {
+            beakVariant: en.beakVariant,
+            facing: en.facing,
+            wheelAngle: state.wheelAngle * 1.15,
+            pedalAngle: state.pedalAngle * 1.15,
+            mounted: en.mounted,
+            weaponType: en.weaponType,
+            weaponAngle: en.weaponAngle,
+            expression: en.expression,
+            scarfColor: en.scarfColor,
+            helmet: en.helmet,
+            windPhase: t * 8.5
+          });
+          ctx.restore();
+        });
+
+        // 古城黑嘴鹈鹕
+        if (state.blackPelican) {
+          ctx.save();
+          ctx.translate(state.blackPelican.x, state.blackPelican.y);
+          drawPelicanCharacter(ctx, {
+            ...state.blackPelican,
+            windPhase: t * 4.5
+          });
+          ctx.restore();
+        }
+
+        // 古城黄嘴鹈鹕
+        if (state.yellowPelican) {
+          ctx.save();
+          ctx.translate(state.yellowPelican.x, state.yellowPelican.y);
+          drawPelicanCharacter(ctx, {
+            ...state.yellowPelican,
+            windPhase: t * 5.0
+          });
+          ctx.restore();
+        }
+
+        // 主角红嘴鹈鹕 + 复古自行车 + 青龙偃月刀
+        ctx.save();
+        ctx.translate(state.hero.x, state.hero.y);
+        drawPelicanCharacter(ctx, {
+          ...state.hero,
+          wheelAngle: state.wheelAngle,
+          pedalAngle: state.pedalAngle,
+          windPhase: t * (state.rideSpeed > 0.2 ? 9.5 : 3.2)
+        });
+        ctx.restore();
+
+        // 团圆暖金光环（三鹕拥抱时）
+        if (state.hero.hugPose > 0.3) {
+          const hGlow = ctx.createRadialGradient(-10, -56, 6, -10, -56, 110);
+          hGlow.addColorStop(0, `rgba(255, 224, 145, ${0.42 * state.hero.hugPose})`);
+          hGlow.addColorStop(1, 'rgba(255, 224, 145, 0)');
+          ctx.fillStyle = hGlow;
+          ctx.beginPath();
+          ctx.arc(-10, -56, 110, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 骑行扬尘墨点
+        if (state.rideSpeed > 0.3) {
+          for (let d = 0; d < 5; d++) {
+            const p = ((t * 2.8 + d * 0.2) % 1);
+            const dx = state.hero.x - 42 - p * 45;
+            const dy = -4 - p * 12;
+            ctx.fillStyle = `rgba(92, 82, 68, ${(1 - p) * 0.35})`;
+            ctx.beginPath();
+            ctx.arc(dx, dy, 3.5 + p * 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // 碰撞火花与墨浪爆发
+        state.bursts.forEach(b => {
+          drawInkBurst(ctx, b.x, b.y, b.age, b.seed, b.intensity, state.auspiciousBloom);
+        });
+
+        ctx.restore(); // end stage transform
+
+        // 古城对话气泡（处于屏幕坐标系，避免双重变换偏移）
+        state.bubbles.forEach(bb => {
+          const sx = W * 0.5 + bb.x * stageScale;
+          const sy = groundY + bb.y * stageScale;
+          drawSpeechBubble(ctx, sx, sy, bb.text, bb.alpha, clamp(stageScale, 0.82, 1.15), bb.accent);
+        });
+
+        // 7. 烟雨细丝（序幕竹林烟雨）
+        if (state.biomes.bamboo > 0.05) {
+          ctx.save();
+          ctx.strokeStyle = `rgba(42, 46, 44, ${0.22 * state.biomes.bamboo})`;
+          ctx.lineWidth = 1;
+          for (let r = 0; r < 38; r++) {
+            const rx = ((hash(r, 91) * W - t * 180) % W + W) % W;
+            const ry = ((hash(r, 92) * H + t * 520) % H);
+            ctx.beginPath();
+            ctx.moveTo(rx, ry);
+            ctx.lineTo(rx - 6, ry + 18);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // 8. 暖金水墨祥云（团圆大结局）
+        if (state.auspiciousBloom > 0.01) {
+          drawAuspiciousClouds(ctx, W, H, groundY, state.auspiciousBloom, t);
+        }
+
+        // 9. 月下全屏弯月刀光
+        if (state.moonBeamAge >= 0) {
+          drawMoonSlashBeam(ctx, W, H, state.moonBeamAge);
+        }
+
+        // 10. 前景芦苇剪影扫过（高速穿梭纵深感）
+        if (state.biomes.ferry > 0.05 || state.biomes.bamboo > 0.05) {
+          ctx.save();
+          ctx.globalAlpha = 0.35;
+          ctx.strokeStyle = '#1b1916';
+          ctx.lineWidth = 2.2;
+          for (let f = 0; f < 5; f++) {
+            const fx = ((f * 340 - state.distance * 1.25) % (W + 260) + (W + 260)) % (W + 260) - 80;
+            ctx.beginPath();
+            ctx.moveTo(fx, H);
+            ctx.quadraticCurveTo(fx - 12, H - 45, fx - 24, H - 82 * stageScale);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // 11. 序幕水墨书法标题 & 结局落款印章（严格无具体人名）
+        if (t < 8.8) {
+          const titleA = t < 1.2 ? smoothstep(0, 1.2, t) : (1 - smoothstep(6.8, 8.8, t));
+          ctx.save();
+          ctx.globalAlpha = titleA;
+          const titleSize = clamp(Math.round(W * 0.068), 24, 42);
+          ctx.font = `700 ${titleSize}px "Songti SC", "STSong", serif`;
+          const titleW = ctx.measureText('鹈鹕千里走单骑').width;
+          ctx.fillStyle = '#1a1816';
+          ctx.textAlign = 'center';
+          ctx.fillText('鹈鹕千里走单骑', W * 0.5, H * 0.21);
+
+          const sealSize = clamp(titleSize * 0.72, 22, 30);
+          drawSeal(ctx, W * 0.5 + titleW * 0.5 + sealSize * 0.78, H * 0.21 - titleSize * 0.26, sealSize, '单骑', titleA * 0.92, -0.06);
+
+          ctx.font = `500 ${clamp(Math.round(titleSize * 0.42), 12, 17)}px "Songti SC", "STSong", serif`;
+          ctx.fillStyle = 'rgba(42, 36, 30, 0.78)';
+          ctx.fillText('千里孤骑 · 唯心所向', W * 0.5, H * 0.21 + titleSize * 0.92);
+          ctx.restore();
+        }
+
+        // 结局团圆竖排落款与双印章（横屏时自动左移并抬高避开城楼）
+        if (t >= 99.2) {
+          const endA = smoothstep(99.2, 101.4, t);
+          ctx.save();
+          ctx.globalAlpha = endA;
+          const isLandscape = W > H * 1.25;
+          const colX = isLandscape ? W * 0.36 : W * 0.5;
+          const colY = isLandscape ? H * 0.16 : H * 0.20;
+          const colSize = clamp(Math.round(W * 0.048), 18, 28);
+          ctx.font = `700 ${colSize}px "Songti SC", "STSong", serif`;
+          ctx.shadowColor = 'rgba(245, 238, 220, 0.95)';
+          ctx.shadowBlur = 10;
+          ctx.fillStyle = '#1b1714';
+          ctx.textAlign = 'center';
+          ctx.fillText('天涯同心 · 圆满归途', colX, colY);
+
+          ctx.font = `500 ${clamp(Math.round(colSize * 0.55), 11, 15)}px "Songti SC", "STSong", serif`;
+          ctx.fillStyle = 'rgba(48, 38, 28, 0.86)';
+          ctx.fillText('千里单骑过五关 · 冰释前嫌共相拥', colX, colY + colSize * 1.05);
+          ctx.shadowBlur = 0;
+
+          drawSeal(ctx, colX - 18, colY + colSize * 2.1, 24, '义', endA * 0.94, 0.04);
+          drawSeal(ctx, colX + 18, colY + colSize * 2.1, 24, '和', endA * 0.94, -0.05);
+          ctx.restore();
+        }
+
+        // 12. 击杀播报大字（First Blood ~ Ace）
+        if (state.activeBanner && state.activeBannerAge >= 0) {
+          drawKillBanner(ctx, state.activeBanner, state.activeBannerAge, W, H);
+        }
+
+        // 画卷四周边框墨线框裱
+        ctx.strokeStyle = 'rgba(38, 32, 26, 0.2)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(5, 5, W - 10, H - 10);
+
+        ctx.restore();
+        return state;
+      }
+
+      // =========================================================================
+      // 播放状态、UI 控制栏与 window.__PELICAN_PLAYER__ 接口
+      // =========================================================================
+      const audio = new ChineseInkAudioEngine();
+      let currentTime = 0;
+      let playing = true;
+      let speed = 1.0;
+      let uiCollapsed = false;
+      let lastFrameWall = performance.now();
+
+      const chaptersRow = document.getElementById('chaptersRow');
+      const scrubber = document.getElementById('scrubber');
+      const timeLabel = document.getElementById('timeLabel');
+      const playBtn = document.getElementById('playBtn');
+      const playIcon = document.getElementById('playIcon');
+      const playText = document.getElementById('playText');
+      const replayBtn = document.getElementById('replayBtn');
+      const muteBtn = document.getElementById('muteBtn');
+      const muteText = document.getElementById('muteText');
+      const speedBtn = document.getElementById('speedBtn');
+      const sceneTag = document.getElementById('sceneTag');
+      const audioPrompt = document.getElementById('audioPrompt');
+      const audioPromptText = document.getElementById('audioPromptText');
+      const controlsWrap = document.getElementById('controlsWrap');
+      const hideUiBtn = document.getElementById('hideUiBtn');
+      const showUiFab = document.getElementById('showUiFab');
+      const titleBadge = document.getElementById('titleBadge');
+
+      // 生成章节按钮
+      const chapterButtons = CHAPTERS.map(ch => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'chapter-btn';
+        btn.textContent = ch.label;
+        btn.dataset.id = ch.id;
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          unlockAudioOnGesture();
+          seek(ch.time);
+        });
+        chaptersRow.appendChild(btn);
+        return { ch, btn };
+      });
+
+      function updateControlUI(state) {
+        const pct = (currentTime / DURATION) * 100;
+        scrubber.value = currentTime.toFixed(2);
+        scrubber.style.setProperty('--prog', `${pct.toFixed(2)}%`);
+        timeLabel.textContent = `${formatTime(currentTime)} / ${formatTime(DURATION)}`;
+
+        const chap = getChapterAt(currentTime);
+        sceneTag.textContent = chap.title;
+
+        chapterButtons.forEach(({ ch, btn }) => {
+          btn.classList.toggle('active', ch.id === chap.id);
+        });
+
+        playText.textContent = playing ? '暂停' : (currentTime >= DURATION - 0.05 ? '重播' : '播放');
+        playIcon.innerHTML = playing
+          ? '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>'
+          : '<polygon points="6 4 20 12 6 20 6 4"/>';
+
+        muteText.textContent = audio.muted ? '已静音' : (audio.unlocked ? '配乐中' : '配乐');
+        speedBtn.textContent = `${speed.toFixed(1)}x`;
+
+        if (audio.unlocked) {
+          audioPrompt.classList.add('hidden');
+        } else {
+          audioPrompt.classList.remove('hidden');
+          audioPromptText.textContent = audio.muted ? '已静音' : '点击开启国风配乐';
+        }
+      }
+
+      async function unlockAudioOnGesture() {
+        const ok = await audio.unlock();
+        if (ok) {
+          audio.resetEventsForTime(currentTime);
+        }
+        updateControlUI();
+      }
+
+      function seek(sec) {
+        currentTime = clamp(Number(sec) || 0, 0, DURATION);
+        audio.resetEventsForTime(currentTime);
+        const st = renderScene(currentTime);
+        updateControlUI(st);
+        return st;
+      }
+
+      function setPlaying(nextPlay) {
+        if (nextPlay && currentTime >= DURATION - 0.05) {
+          currentTime = 0;
+          audio.resetEventsForTime(0);
+        }
+        playing = !!nextPlay;
+        lastFrameWall = performance.now();
+        updateControlUI();
+      }
+
+      function toggleUiCollapsed(force) {
+        uiCollapsed = typeof force === 'boolean' ? force : !uiCollapsed;
+        controlsWrap.classList.toggle('collapsed', uiCollapsed);
+        showUiFab.classList.toggle('visible', uiCollapsed);
+      }
+
+      // 事件监听
+      canvas.addEventListener('click', () => {
+        if (!audio.unlocked) {
+          unlockAudioOnGesture();
+        } else {
+          setPlaying(!playing);
+        }
+      });
+
+      audioPrompt.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (audio.muted) audio.setMuted(false);
+        await unlockAudioOnGesture();
+      });
+
+      playBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        unlockAudioOnGesture();
+        setPlaying(!playing);
+      });
+
+      replayBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        unlockAudioOnGesture();
+        seek(0);
+        setPlaying(true);
+      });
+
+      muteBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await unlockAudioOnGesture();
+        audio.setMuted(!audio.muted);
+        updateControlUI();
+      });
+
+      const SPEEDS = [1.0, 1.5, 0.5];
+      speedBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        unlockAudioOnGesture();
+        const nextIdx = (SPEEDS.indexOf(speed) + 1) % SPEEDS.length;
+        speed = SPEEDS[nextIdx];
+        updateControlUI();
+      });
+
+      scrubber.addEventListener('input', (e) => {
+        e.stopPropagation();
+        unlockAudioOnGesture();
+        seek(parseFloat(scrubber.value));
+      });
+
+      hideUiBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleUiCollapsed(true);
+      });
+
+      showUiFab.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleUiCollapsed(false);
+      });
+
+      titleBadge.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleUiCollapsed();
+      });
+
+      // 主渲染循环
+      function frame(now) {
+        const rawDt = Math.min(0.05, Math.max(0, (now - lastFrameWall) / 1000));
+        lastFrameWall = now;
+
+        const previewState = evaluateScene(currentTime);
+        if (playing) {
+          currentTime += rawDt * speed * previewState.slowMoFactor;
+          if (currentTime >= DURATION) {
+            currentTime = DURATION;
+            playing = false;
+          }
+        }
+
+        const state = renderScene(currentTime);
+        audio.tick(currentTime, playing, speed);
+        updateControlUI(state);
+        requestAnimationFrame(frame);
+      }
+
+      // 暴露自动化调试与逐帧审阅接口
+      window.__PELICAN_PLAYER__ = {
+        seek: (seconds) => seek(seconds),
+        pause: () => setPlaying(false),
+        play: () => setPlaying(true),
+        togglePlay: () => setPlaying(!playing),
+        replay: () => {
+          seek(0);
+          setPlaying(true);
+        },
+        setMuted: (m) => {
+          audio.setMuted(!!m);
+          updateControlUI();
+        },
+        setSpeed: (s) => {
+          speed = clamp(Number(s) || 1, 0.25, 4);
+          updateControlUI();
+        },
+        setUiCollapsed: (c) => toggleUiCollapsed(!!c),
+        getChapters: () => CHAPTERS.map(c => ({ ...c })),
+        getState: () => {
+          const chap = getChapterAt(currentTime);
+          return {
+            time: Number(currentTime.toFixed(3)),
+            duration: DURATION,
+            playing,
+            muted: audio.muted,
+            audioUnlocked: audio.unlocked,
+            speed,
+            chapter: chap.id,
+            sceneLabel: chap.title,
+            mood: chap.mood
+          };
+        }
+      };
+
+      // 首帧立即渲染
+      renderScene(0);
+      updateControlUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
