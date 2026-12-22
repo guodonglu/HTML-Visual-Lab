@@ -1,0 +1,3271 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>盛夏黄昏的海边便利店街角微缩场景</title>
+  <meta name="description" content="三渲二日式青春动画风格的海边便利店街角三维微缩景观，完整正方形树脂地台、通透海水切面、可自由旋转缩放观察，无任何UI遮挡。" />
+  <meta name="instructions" content="拖拽旋转视角 · 滚轮或双指缩放 · 右键平移观察细节" />
+  <script src="./vendor/three.min.js"></script>
+  <script>
+    if (typeof THREE === 'undefined') {
+      document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"><\/script>');
+    }
+  </script>
+  <script src="./vendor/OrbitControls.js"></script>
+  <script>
+    if (typeof THREE !== 'undefined' && typeof THREE.OrbitControls === 'undefined') {
+      document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"><\/script>');
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: linear-gradient(180deg, #2d4270 0%, #5c89be 46%, #e7969e 78%, #ffb68a 100%);
+      touch-action: none;
+    }
+    #scene-root {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+    canvas:active {
+      cursor: grabbing;
+    }
+  </style>
+</head>
+<body>
+  <div id="scene-root"></div>
+  <script>
+  (() => {
+    'use strict';
+
+    // =========================================================================
+    // 1. CONSTANTS & CURATED ANIME SUMMER-DUSK PALETTE
+    // =========================================================================
+    const BASE_HALF = 12.0;          // Square diorama footprint: [-12, +12] on X & Z
+    const PLINTH_BOTTOM = -2.28;
+    const PLINTH_GROOVE = -1.62;
+    const SEA_Y = -0.34;             // Resin ocean surface level
+    const ROAD_Y = 0.0;              // Asphalt road level
+    const SIDEWALK_Y = 0.16;         // Concrete sidewalk / apron
+    const ALLEY_Y = 0.14;            // Alley flagstone
+    const STORE_FLOOR_Y = 0.24;      // Interior floor elevation
+    const OUTLINE_COLOR = 0x2b3048;  // Warm deep indigo-charcoal anime ink (not pure black)
+    const FONT_JP = '"Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans CJK JP", "IPAPGothic", "Meiryo", "Noto Sans CJK SC", sans-serif';
+
+    const P = {
+      // Sky & atmosphere
+      skyZenith: 0x1e2e57,
+      skyMid: 0x4570a8,
+      skyLavender: 0x877ab3,
+      skyCoral: 0xe67c90,
+      skyPeach: 0xffa470,
+      // Diorama base
+      plinthDark: 0x1e2436,
+      plinthTrim: 0x323d56,
+      earthCut: 0x5c4f54,
+      earthStrata: 0x7b6966,
+      sandStrata: 0xbaa07c,
+      // Ground
+      asphalt: 0x3b4458,
+      asphaltEdge: 0x303849,
+      concrete: 0xb1aeb4,
+      concreteDark: 0x8c8d98,
+      seawall: 0xa4a9b5,
+      curb: 0x9fa3ae,
+      sandDry: 0xe3cba3,
+      sandWet: 0xa48570,
+      alleyStone: 0xc2b8a8,
+      // Konbini
+      creamWall: 0xf4e7d2,
+      wallShadow: 0xd0c2b2,
+      saltBlue: 0x3c91ae,
+      mint: 0x5cbca2,
+      mintSoft: 0x83ceb7,
+      peach: 0xec825c,
+      coral: 0xe3665d,
+      frameSlate: 0x384158,
+      roofDeck: 0xaeb3be,
+      // Warm glow
+      warmLight: 0xffdb94,
+      warmTube: 0xfff0c8,
+      // Props
+      truckBlue: 0x59add4,
+      truckBlueDark: 0x3d82a6,
+      truckTrim: 0xebe3d5,
+      wood: 0xb07c50,
+      woodDark: 0x805734,
+      tetrapod: 0x7e8897,
+      lhWhite: 0xf5ebda,
+      lhCoral: 0xdc6252,
+      poleConcrete: 0x7e8799,
+      leafDeep: 0x346a57,
+      leafMid: 0x4b8f70,
+      leafLight: 0x70b685,
+      hydrangeaBlue: 0x6290cc,
+      hydrangeaPink: 0xd884a4,
+      hydrangeaLilac: 0x9a82c9,
+    };
+
+    // Deterministic seeded PRNG for consistent collectible placement
+    let seed = 20260728;
+    function rand() {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    }
+    function randRange(a, b) { return a + (b - a) * rand(); }
+    function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+    function smoothstep(e0, e1, x) {
+      const t = clamp((x - e0) / (e1 - e0), 0, 1);
+      return t * t * (3 - 2 * t);
+    }
+
+    // =========================================================================
+    // 2. RENDERER, SCENE, CAMERA & ORBIT CONTROLS
+    // =========================================================================
+    const root = document.getElementById('scene-root');
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance',
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.88;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    root.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x5571a0, 0.0028);
+
+    const camera = new THREE.PerspectiveCamera(
+      34,
+      window.innerWidth / window.innerHeight,
+      0.5,
+      260
+    );
+    // Hero 3/4 view: konbini corner faces viewer, street intersection foreground-right,
+    // light-blue kei truck right, alley + beach + lighthouse clear on the left!
+    camera.position.set(17.5, 13.8, 25.0);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.target.set(-0.6, 1.3, 0.1);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.enablePan = true;
+    controls.panSpeed = 0.65;
+    controls.rotateSpeed = 0.72;
+    controls.zoomSpeed = 0.9;
+    controls.minDistance = 8.5;
+    controls.maxDistance = 58.0;
+    controls.minPolarAngle = 0.14;
+    controls.maxPolarAngle = Math.PI * 0.492;
+    controls.update();
+
+    // =========================================================================
+    // 3. TOON GRADIENT MAPS & ANIME OUTLINE HELPERS
+    // =========================================================================
+    function makeGradientTex(levels) {
+      const n = levels.length;
+      const data = new Uint8Array(n * 4);
+      for (let i = 0; i < n; i++) {
+        const v = Math.round(clamp(levels[i], 0, 1) * 255);
+        data[i * 4 + 0] = v;
+        data[i * 4 + 1] = v;
+        data[i * 4 + 2] = v;
+        data[i * 4 + 3] = 255;
+      }
+      const tex = new THREE.DataTexture(data, n, 1, THREE.RGBAFormat);
+      tex.minFilter = THREE.NearestFilter;
+      tex.magFilter = THREE.NearestFilter;
+      tex.generateMipmaps = false;
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    const grad3 = makeGradientTex([0.38, 0.70, 0.96]);
+    const grad4 = makeGradientTex([0.32, 0.56, 0.80, 0.96]);
+    const gradSoft = makeGradientTex([0.42, 0.64, 0.84, 0.96]);
+
+    function toonMat(color, opts = {}) {
+      const mat = new THREE.MeshToonMaterial({
+        color,
+        gradientMap: opts.grad || grad3,
+        emissive: opts.emissive !== undefined ? opts.emissive : 0x000000,
+        emissiveIntensity: opts.emissiveIntensity !== undefined ? opts.emissiveIntensity : 0,
+        transparent: Boolean(opts.transparent),
+        opacity: opts.opacity !== undefined ? opts.opacity : 1,
+        side: opts.side || THREE.FrontSide,
+        map: opts.map || null,
+        depthWrite: opts.depthWrite !== undefined ? opts.depthWrite : true,
+      });
+      return mat;
+    }
+
+    // Crisp architectural edge lines (ideal for boxes, walls, signage, curbs, shelves)
+    const edgeMatCache = new Map();
+    function getEdgeMat(color, opacity) {
+      const key = `${color}_${opacity.toFixed(2)}`;
+      if (!edgeMatCache.has(key)) {
+        edgeMatCache.set(key, new THREE.LineBasicMaterial({
+          color,
+          transparent: opacity < 0.99,
+          opacity,
+        }));
+      }
+      return edgeMatCache.get(key);
+    }
+
+    function addEdges(mesh, opacity = 0.58, threshold = 24, color = OUTLINE_COLOR) {
+      const edges = new THREE.EdgesGeometry(mesh.geometry, threshold);
+      const line = new THREE.LineSegments(edges, getEdgeMat(color, opacity));
+      line.renderOrder = 1;
+      mesh.add(line);
+      return line;
+    }
+
+    // Uniform normal-extruded inverted-hull anime outline (ideal for curved/organic shapes)
+    const hullMatCache = new Map();
+    function getHullMat(thickness, color) {
+      const key = `${thickness.toFixed(4)}_${color}`;
+      if (!hullMatCache.has(key)) {
+        hullMatCache.set(key, new THREE.ShaderMaterial({
+          uniforms: {
+            uThickness: { value: thickness },
+            uColor: { value: new THREE.Color(color) },
+          },
+          vertexShader: `
+            uniform float uThickness;
+            void main() {
+              vec3 pos = position + normalize(normal) * uThickness;
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+            }
+          `,
+          fragmentShader: `
+            uniform vec3 uColor;
+            void main() {
+              gl_FragColor = vec4(uColor, 1.0);
+            }
+          `,
+          side: THREE.BackSide,
+          depthWrite: true,
+        }));
+      }
+      return hullMatCache.get(key);
+    }
+
+    function addHull(mesh, thickness = 0.018, color = OUTLINE_COLOR) {
+      const outline = new THREE.Mesh(mesh.geometry, getHullMat(thickness, color));
+      outline.castShadow = false;
+      outline.receiveShadow = false;
+      mesh.add(outline);
+      return outline;
+    }
+
+    function mkBox(w, h, d, mat, opts = {}) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.castShadow = opts.cast !== false;
+      m.receiveShadow = opts.receive !== false;
+      if (opts.edge !== false && (opts.edge === true || opts.edgeOpacity)) {
+        const eo = opts.edgeOpacity !== undefined ? Math.min(0.85, opts.edgeOpacity * 1.45) : 0.56;
+        addEdges(m, eo, opts.threshold || 24, opts.edgeColor || OUTLINE_COLOR);
+      }
+      return m;
+    }
+
+    function mkCyl(rt, rb, h, seg, mat, opts = {}) {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
+      m.castShadow = opts.cast !== false;
+      m.receiveShadow = opts.receive !== false;
+      if (opts.hull) addHull(m, opts.hull === true ? 0.02 : opts.hull, opts.hullColor || OUTLINE_COLOR);
+      return m;
+    }
+
+    function setPos(obj, x, y, z) {
+      obj.position.set(x, y, z);
+      return obj;
+    }
+
+    // =========================================================================
+    // 4. PROCEDURAL CANVAS2D TEXTURES (CLEAN ORIGINAL BRAND & ILLUSTRATIONS)
+    // =========================================================================
+    function makeCanvas(w, h) {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      return { c, ctx: c.getContext('2d') };
+    }
+
+    function canvasTex(c, opts = {}) {
+      const t = new THREE.CanvasTexture(c);
+      t.encoding = THREE.sRGBEncoding;
+      if (opts.wrap) {
+        t.wrapS = THREE.RepeatWrapping;
+        t.wrapT = THREE.RepeatWrapping;
+      }
+      if (opts.repeat) t.repeat.set(opts.repeat[0], opts.repeat[1]);
+      t.anisotropy = 4;
+      t.needsUpdate = true;
+      return t;
+    }
+
+    // Original konbini fascia signboard: うみかぜマート
+    function makeFasciaSignTex(w = 1024, h = 192, showTitle = true) {
+      const { c, ctx } = makeCanvas(w, h);
+      // Warm cream background
+      ctx.fillStyle = '#fff9ec';
+      ctx.fillRect(0, 0, w, h);
+
+      // Iconic triple seaside stripes
+      ctx.fillStyle = '#53a8c4';
+      ctx.fillRect(0, 0, w, 34);
+      ctx.fillStyle = '#80d3bb';
+      ctx.fillRect(0, 34, w, 16);
+      ctx.fillStyle = '#f59876';
+      ctx.fillRect(0, h - 34, w, 22);
+      ctx.fillStyle = '#53a8c4';
+      ctx.fillRect(0, h - 12, w, 12);
+
+      // Soft warm glowing rim
+      const g = ctx.createLinearGradient(0, 50, 0, h - 34);
+      g.addColorStop(0, '#fffdf5');
+      g.addColorStop(1, '#fff3dc');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 50, w, h - 84);
+
+      if (showTitle) {
+        // Stylized sunset + wave emblem circle on the left
+        const ex = 112, ey = h * 0.5 + 2, er = 44;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(ex, ey, er, 0, Math.PI * 2);
+        ctx.fillStyle = '#63b4cf';
+        ctx.fill();
+        ctx.clip();
+        // Sunset coral semicircle
+        ctx.fillStyle = '#ffbc8b';
+        ctx.beginPath();
+        ctx.arc(ex, ey - 10, 26, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f08278';
+        ctx.beginPath();
+        ctx.arc(ex, ey - 2, 16, 0, Math.PI * 2);
+        ctx.fill();
+        // Layered waves
+        ctx.fillStyle = '#fff9ec';
+        ctx.beginPath();
+        ctx.moveTo(ex - er, ey + 10);
+        ctx.bezierCurveTo(ex - 20, ey - 4, ex + 5, ey + 20, ex + er, ey + 4);
+        ctx.lineTo(ex + er, ey + er);
+        ctx.lineTo(ex - er, ey + er);
+        ctx.fill();
+        ctx.fillStyle = '#479bb8';
+        ctx.beginPath();
+        ctx.moveTo(ex - er, ey + 20);
+        ctx.bezierCurveTo(ex - 16, ey + 6, ex + 10, ey + 28, ex + er, ey + 14);
+        ctx.lineTo(ex + er, ey + er);
+        ctx.lineTo(ex - er, ey + er);
+        ctx.fill();
+        ctx.restore();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#334563';
+        ctx.beginPath();
+        ctx.arc(ex, ey, er, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Crisp original Japanese brand name
+        ctx.font = `900 62px ${FONT_JP}`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#2d4b6e';
+        ctx.fillText('うみかぜマート', 180, h * 0.5 + 3);
+
+        // Minimal stylized wave subtitle bar on right
+        ctx.font = `700 22px ${FONT_JP}`;
+        ctx.fillStyle = '#e27f69';
+        ctx.fillText('うみべの24じかん', w - 255, h * 0.5 + 6);
+        // Tiny twinkling star emblem
+        drawStar(ctx, w - 58, h * 0.5 + 4, 15, 7, 4, '#f49a6f');
+      }
+      return canvasTex(c);
+    }
+
+    function drawStar(ctx, cx, cy, outerR, innerR, pts, color) {
+      ctx.save();
+      ctx.beginPath();
+      for (let i = 0; i < pts * 2; i++) {
+        const r = i % 2 === 0 ? outerR : innerR;
+        const a = (i * Math.PI) / pts - Math.PI / 2;
+        if (i === 0) ctx.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+        else ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Striped rain awning texture
+    function makeAwningTex() {
+      const { c, ctx } = makeCanvas(512, 128);
+      const colors = ['#59a9c2', '#fff9ed', '#84d5bc', '#fff9ed', '#f59978', '#fff9ed'];
+      const stripeW = 512 / (colors.length * 2);
+      for (let i = 0; i < colors.length * 2; i++) {
+        ctx.fillStyle = colors[i % colors.length];
+        ctx.fillRect(i * stripeW, 0, stripeW + 1, 128);
+      }
+      ctx.fillStyle = 'rgba(43,48,72,0.12)';
+      ctx.fillRect(0, 108, 512, 20);
+      return canvasTex(c, { wrap: true, repeat: [2.2, 1] });
+    }
+
+    // Subtle interior/exterior lightboxes
+    function makeLightboxTex(title, bg1, bg2, accent, icon) {
+      const { c, ctx } = makeCanvas(384, 160);
+      const g = ctx.createLinearGradient(0, 0, 384, 160);
+      g.addColorStop(0, bg1); g.addColorStop(1, bg2);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 384, 160);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(8, 8, 368, 144);
+      // Icon on left
+      if (icon === 'ice') {
+        ctx.fillStyle = '#fff9f0';
+        ctx.fillRect(58, 92, 14, 42);
+        ctx.fillStyle = '#80d8d5';
+        roundRect(ctx, 40, 28, 50, 68, 22);
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = 0.4;
+        ctx.fillRect(52, 42, 10, 40);
+        ctx.globalAlpha = 1;
+      } else if (icon === 'drink') {
+        ctx.fillStyle = '#fff9f0';
+        roundRect(ctx, 42, 42, 46, 86, 8);
+        ctx.fillStyle = '#6ec2de';
+        ctx.fillRect(46, 62, 38, 60);
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 6;
+        ctx.beginPath(); ctx.moveTo(68, 42); ctx.lineTo(82, 18); ctx.stroke();
+      } else {
+        // Fireworks burst
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * Math.PI * 2;
+          ctx.strokeStyle = i % 2 === 0 ? '#ffe79e' : '#ff9985';
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.moveTo(66 + Math.cos(a) * 10, 78 + Math.sin(a) * 10);
+          ctx.lineTo(66 + Math.cos(a) * 34, 78 + Math.sin(a) * 34);
+          ctx.stroke();
+        }
+      }
+      ctx.fillStyle = accent;
+      ctx.font = `900 48px ${FONT_JP}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(title, 118, 82);
+      return canvasTex(c);
+    }
+
+    function roundRect(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Summer festival / fireworks posters for the alley bulletin board
+    function makePosterTex(idx) {
+      const { c, ctx } = makeCanvas(256, 340);
+      if (idx === 0) {
+        // Fireworks festival poster
+        const g = ctx.createLinearGradient(0, 0, 0, 340);
+        g.addColorStop(0, '#273a6b'); g.addColorStop(0.65, '#4b689d'); g.addColorStop(1, '#f0958f');
+        ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 340);
+        // Fireworks bursts
+        const bursts = [[128, 112, 66, '#ffd27f', 16], [62, 180, 36, '#ff91a4', 12], [198, 168, 32, '#8be4dc', 12]];
+        bursts.forEach(([bx, by, br, col, cnt]) => {
+          for (let i = 0; i < cnt; i++) {
+            const a = (i / cnt) * Math.PI * 2;
+            ctx.strokeStyle = col; ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(bx + Math.cos(a) * br * 0.25, by + Math.sin(a) * br * 0.25);
+            ctx.lineTo(bx + Math.cos(a) * br, by + Math.sin(a) * br);
+            ctx.stroke();
+          }
+          ctx.fillStyle = '#fff9df';
+          ctx.beginPath(); ctx.arc(bx, by, 7, 0, Math.PI * 2); ctx.fill();
+        });
+        // Stylized sea horizon wave
+        ctx.fillStyle = '#244673';
+        ctx.fillRect(0, 260, 256, 80);
+        ctx.fillStyle = '#fff6ea';
+        ctx.font = `900 32px ${FONT_JP}`;
+        ctx.textAlign = 'center';
+        ctx.fillText('はなび大会', 128, 300);
+        ctx.fillStyle = '#ffe59c';
+        ctx.font = `700 20px ${FONT_JP}`;
+        ctx.fillText('8 / 15 19:30', 128, 42);
+      } else if (idx === 1) {
+        // Summer festival lanterns poster
+        ctx.fillStyle = '#fff5e0'; ctx.fillRect(0, 0, 256, 340);
+        ctx.fillStyle = '#eb776b'; ctx.fillRect(0, 0, 256, 70);
+        ctx.fillStyle = '#fff9ed'; ctx.font = `900 34px ${FONT_JP}`; ctx.textAlign = 'center';
+        ctx.fillText('夏まつり', 128, 46);
+        // Hanging lanterns
+        [[70, 148, '#f07c6e'], [128, 178, '#ffbe6b'], [186, 148, '#66bcc7']].forEach(([lx, ly, lc]) => {
+          ctx.strokeStyle = '#3c3b4d'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(lx, 70); ctx.lineTo(lx, ly - 32); ctx.stroke();
+          ctx.fillStyle = lc;
+          ctx.beginPath(); ctx.ellipse(lx, ly, 26, 34, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#2c3448';
+          ctx.fillRect(lx - 14, ly - 37, 28, 8);
+          ctx.fillRect(lx - 14, ly + 29, 28, 8);
+        });
+        ctx.fillStyle = '#38587a'; ctx.font = `700 24px ${FONT_JP}`;
+        ctx.fillText('うみべの神社', 128, 280);
+        ctx.fillStyle = '#e57b66';
+        ctx.fillRect(34, 300, 188, 10);
+      } else if (idx === 2) {
+        // Shaved ice poster
+        ctx.fillStyle = '#d9f4f2'; ctx.fillRect(0, 0, 256, 340);
+        ctx.fillStyle = '#f28b8d';
+        ctx.beginPath(); ctx.arc(128, 165, 72, Math.PI, 0); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#fffef7';
+        ctx.beginPath(); ctx.ellipse(128, 165, 72, 22, 0, 0, Math.PI); ctx.fill();
+        ctx.fillStyle = '#5eb6d1';
+        ctx.beginPath(); ctx.moveTo(64, 176); ctx.lineTo(192, 176); ctx.lineTo(170, 232); ctx.lineTo(86, 232); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#e65a62';
+        ctx.font = `900 44px ${FONT_JP}`; ctx.textAlign = 'center';
+        ctx.fillText('氷', 128, 66);
+        ctx.fillStyle = '#3b6f8a';
+        ctx.font = `800 28px ${FONT_JP}`;
+        ctx.fillText('かきごおり', 128, 288);
+      } else if (idx === 3) {
+        // Goldfish / mint beach cleanup poster
+        ctx.fillStyle = '#75c4cf'; ctx.fillRect(0, 0, 256, 340);
+        ctx.fillStyle = '#b4ece8';
+        ctx.beginPath(); ctx.arc(128, 165, 86, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#f47b60';
+        ctx.beginPath(); ctx.ellipse(115, 160, 34, 19, -0.2, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(145, 155); ctx.lineTo(178, 132); ctx.lineTo(172, 180); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#fffdf8';
+        ctx.font = `900 28px ${FONT_JP}`; ctx.textAlign = 'center';
+        ctx.fillText('きんぎょすくい', 128, 294);
+      } else {
+        // Ramune & seaside breeze mini notice
+        ctx.fillStyle = '#fff2d8'; ctx.fillRect(0, 0, 256, 340);
+        ctx.fillStyle = '#53a5c6'; ctx.fillRect(18, 18, 220, 128);
+        drawStar(ctx, 128, 82, 42, 18, 8, '#ffde8a');
+        ctx.fillStyle = '#355070'; ctx.font = `800 26px ${FONT_JP}`; ctx.textAlign = 'center';
+        ctx.fillText('うみの日イベント', 128, 206);
+        ctx.fillStyle = '#e88b72';
+        ctx.fillRect(46, 232, 164, 12);
+        ctx.fillStyle = '#6db8a8';
+        ctx.fillRect(66, 260, 124, 12);
+        ctx.fillStyle = '#589ab8';
+        ctx.fillRect(54, 288, 148, 12);
+      }
+      // Subtle paper border
+      ctx.strokeStyle = 'rgba(43,48,72,0.35)';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 3, 250, 334);
+      return canvasTex(c);
+    }
+
+    // Vending machine front display panel
+    function makeVendingFrontTex(accentColor) {
+      const { c, ctx } = makeCanvas(256, 512);
+      ctx.fillStyle = '#fff8ee';
+      ctx.fillRect(0, 0, 256, 512);
+      // Display glass window
+      ctx.fillStyle = '#dff3f7';
+      ctx.fillRect(20, 24, 216, 220);
+      ctx.strokeStyle = '#4d5c74';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(20, 24, 216, 220);
+      // 3 neat shelves of drinks
+      const palettes = [
+        ['#56b3c9', '#8ed9be', '#f7b267', '#5eb1d6', '#f28482', '#70c2b4'],
+        ['#ffce7a', '#6ebbd4', '#f2957b', '#a8d98c', '#63b4cf', '#f7a1a8'],
+        ['#70a6db', '#88d6c2', '#f2a16d', '#e8848c', '#5ca6c0', '#ffe08a'],
+      ];
+      for (let r = 0; r < 3; r++) {
+        const ry = 36 + r * 68;
+        ctx.fillStyle = r < 2 ? '#59a9c2' : '#ed8672'; // cold / warm label strip
+        ctx.fillRect(24, ry + 48, 208, 10);
+        for (let i = 0; i < 6; i++) {
+          const bx = 30 + i * 33;
+          ctx.fillStyle = palettes[r][i];
+          roundRect(ctx, bx, ry + 8, 22, 36, 4);
+          ctx.fillStyle = 'rgba(255,255,255,0.6)';
+          ctx.fillRect(bx + 3, ry + 14, 5, 16);
+          // Little white select button
+          ctx.fillStyle = '#fffdf8';
+          ctx.fillRect(bx + 3, ry + 50, 16, 6);
+        }
+      }
+      // Mid accent panel
+      ctx.fillStyle = accentColor;
+      ctx.fillRect(20, 260, 216, 52);
+      ctx.fillStyle = '#fffaf2';
+      roundRect(ctx, 40, 274, 100, 24, 6);
+      ctx.fillStyle = '#334868';
+      ctx.beginPath(); ctx.arc(198, 286, 12, 0, Math.PI * 2); ctx.fill();
+      // Coin/bill slot detail
+      ctx.fillStyle = '#4c576e';
+      ctx.fillRect(156, 330, 56, 56);
+      ctx.fillStyle = '#9fd7c5';
+      ctx.fillRect(166, 342, 36, 10);
+      // Dispense chute
+      ctx.fillStyle = '#3c4559';
+      roundRect(ctx, 26, 412, 204, 68, 10);
+      ctx.fillStyle = '#606d85';
+      ctx.fillRect(36, 424, 184, 24);
+      return canvasTex(c);
+    }
+
+    // Drink chiller interior backdrop
+    function makeDrinkChillerTex() {
+      const { c, ctx } = makeCanvas(512, 320);
+      ctx.fillStyle = '#eaf6f7';
+      ctx.fillRect(0, 0, 512, 320);
+      const colors = ['#5bb3cc', '#88d4b7', '#f7a57e', '#65a2d6', '#ffd278', '#ef8c96', '#72c9ba', '#b39cd6'];
+      for (let row = 0; row < 4; row++) {
+        const y = 14 + row * 74;
+        ctx.fillStyle = '#c9dfe6';
+        ctx.fillRect(0, y + 58, 512, 10);
+        for (let col = 0; col < 15; col++) {
+          const x = 10 + col * 33;
+          ctx.fillStyle = colors[(col + row * 3) % colors.length];
+          const bh = row === 0 ? 44 : 48;
+          roundRect(ctx, x, y + (56 - bh), 24, bh, 5);
+          ctx.fillStyle = 'rgba(255,255,255,0.65)';
+          ctx.fillRect(x + 4, y + (62 - bh), 6, bh - 18);
+          // Cap
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x + 6, y + (52 - bh), 12, 5);
+        }
+      }
+      // Faint frosted glass edge dividers
+      ctx.strokeStyle = 'rgba(130,175,195,0.45)';
+      ctx.lineWidth = 4;
+      for (let i = 1; i < 4; i++) {
+        ctx.beginPath(); ctx.moveTo(i * 128, 0); ctx.lineTo(i * 128, 320); ctx.stroke();
+      }
+      return canvasTex(c);
+    }
+
+    // Interior snack shelf texture
+    function makeShelfGoodsTex() {
+      const { c, ctx } = makeCanvas(256, 160);
+      ctx.fillStyle = '#f8f2e6'; ctx.fillRect(0, 0, 256, 160);
+      const cols = ['#f29278', '#7ac7be', '#ffd078', '#78add6', '#f2a7b4', '#9ed498', '#c3a8db'];
+      for (let r = 0; r < 3; r++) {
+        const y = 8 + r * 50;
+        ctx.fillStyle = '#ddd4c5';
+        ctx.fillRect(0, y + 40, 256, 6);
+        let x = 6;
+        let k = r * 5;
+        while (x < 242) {
+          const bw = 18 + (k % 3) * 8;
+          const bh = 26 + (k % 2) * 8;
+          ctx.fillStyle = cols[k % cols.length];
+          roundRect(ctx, x, y + (39 - bh), bw, bh, 3);
+          ctx.fillStyle = 'rgba(255,255,255,0.55)';
+          ctx.fillRect(x + 3, y + (44 - bh), bw - 6, 6);
+          x += bw + 4; k++;
+        }
+      }
+      return canvasTex(c);
+    }
+
+    // Ice cream freezer top-down contents
+    function makeIceCreamTex() {
+      const { c, ctx } = makeCanvas(256, 128);
+      ctx.fillStyle = '#dceef2'; ctx.fillRect(0, 0, 256, 128);
+      const hues = ['#f79ea8', '#8ad6c7', '#ffe296', '#7ac1de', '#fff5ea', '#c7a9de', '#f6a77e'];
+      for (let r = 0; r < 2; r++) {
+        for (let col = 0; col < 6; col++) {
+          ctx.fillStyle = hues[(col + r * 3) % hues.length];
+          roundRect(ctx, 10 + col * 40, 12 + r * 56, 32, 46, 7);
+          ctx.fillStyle = 'rgba(255,255,255,0.5)';
+          ctx.fillRect(14 + col * 40, 20 + r * 56, 24, 9);
+        }
+      }
+      return canvasTex(c);
+    }
+
+    // Interior cream tile floor with pastel waiting footsteps / arrows
+    function makeFloorTileTex() {
+      const { c, ctx } = makeCanvas(512, 512);
+      ctx.fillStyle = '#f5ead6';
+      ctx.fillRect(0, 0, 512, 512);
+      const step = 64;
+      for (let y = 0; y < 8; y++) {
+        for (let x = 0; x < 8; x++) {
+          if ((x + y) % 2 === 0) {
+            ctx.fillStyle = '#ede0c8';
+            ctx.fillRect(x * step, y * step, step, step);
+          }
+          ctx.strokeStyle = 'rgba(130,115,98,0.16)';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x * step, y * step, step, step);
+        }
+      }
+      // Pastel directional arrows toward register (approx right-center area)
+      ctx.fillStyle = '#6db6c9';
+      [[270, 410], [315, 360], [352, 312]].forEach(([ax, ay]) => {
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.rotate(-0.65);
+        ctx.beginPath();
+        ctx.moveTo(0, -14); ctx.lineTo(14, 6); ctx.lineTo(5, 6); ctx.lineTo(5, 16);
+        ctx.lineTo(-5, 16); ctx.lineTo(-5, 6); ctx.lineTo(-14, 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      });
+      // Register waiting feet sticker
+      ctx.fillStyle = '#f29573';
+      ctx.beginPath(); ctx.ellipse(380, 278, 28, 12, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff9ed';
+      ctx.beginPath(); ctx.ellipse(370, 278, 5, 8, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(390, 278, 5, 8, 0, 0, Math.PI * 2); ctx.fill();
+      return canvasTex(c);
+    }
+
+    // Doormat texture
+    function makeDoormatTex() {
+      const { c, ctx } = makeCanvas(256, 128);
+      ctx.fillStyle = '#539ab2';
+      ctx.fillRect(0, 0, 256, 128);
+      ctx.strokeStyle = '#fff5e2';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(12, 12, 232, 104);
+      // Clean stylized wave crest
+      ctx.strokeStyle = '#9fe0d0';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      for (let x = 36; x <= 220; x += 6) {
+        const y = 64 + Math.sin((x - 36) * 0.085) * 14;
+        if (x === 36) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      return canvasTex(c);
+    }
+
+    // Subtle painterly asphalt grain
+    function makeAsphaltTex() {
+      const { c, ctx } = makeCanvas(512, 512);
+      ctx.fillStyle = '#515c74';
+      ctx.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 2200; i++) {
+        const x = rand() * 512;
+        const y = rand() * 512;
+        const s = 1 + rand() * 2.0;
+        ctx.fillStyle = rand() > 0.5 ? 'rgba(255,235,220,0.03)' : 'rgba(20,25,40,0.09)';
+        ctx.fillRect(x, y, s, s);
+      }
+      return canvasTex(c, { wrap: true, repeat: [3, 3] });
+    }
+
+    // Soft organic beach sand grain (no wood-plank horizontal stripes!)
+    function makeSandTex() {
+      const { c, ctx } = makeCanvas(512, 512);
+      ctx.fillStyle = '#ead5b2';
+      ctx.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 28; i++) {
+        const cx = rand() * 512, cy = rand() * 512;
+        const rx = 40 + rand() * 75, ry = 18 + rand() * 34;
+        ctx.fillStyle = rand() > 0.5 ? 'rgba(255,246,228,0.16)' : 'rgba(190,156,120,0.10)';
+        ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, rand() * 0.5 - 0.25, 0, Math.PI * 2); ctx.fill();
+      }
+      for (let i = 0; i < 2600; i++) {
+        ctx.fillStyle = rand() > 0.45 ? 'rgba(255,250,236,0.28)' : 'rgba(176,142,108,0.16)';
+        ctx.fillRect(rand() * 512, rand() * 512, 2, 2);
+      }
+      return canvasTex(c, { wrap: true, repeat: [2, 2] });
+    }
+
+    // Clean wood slats texture
+    function makeWoodTex(base = '#c79768', line = '#9f7044') {
+      const { c, ctx } = makeCanvas(256, 256);
+      ctx.fillStyle = base; ctx.fillRect(0, 0, 256, 256);
+      ctx.strokeStyle = line; ctx.lineWidth = 3;
+      for (let y = 32; y < 256; y += 32) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke();
+      }
+      return canvasTex(c);
+    }
+
+    // Stylized concrete block retaining wall / seawall texture
+    function makeSeawallTex() {
+      const { c, ctx } = makeCanvas(512, 128);
+      const g = ctx.createLinearGradient(0, 0, 0, 128);
+      g.addColorStop(0, '#d2cdc4');
+      g.addColorStop(0.65, '#bebbb4');
+      g.addColorStop(1, '#8c9ba1'); // subtle tidal damp edge
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 512, 128);
+      ctx.strokeStyle = 'rgba(54,62,82,0.22)';
+      ctx.lineWidth = 3;
+      for (let x = 0; x < 512; x += 64) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 128); ctx.stroke();
+      }
+      ctx.beginPath(); ctx.moveTo(0, 64); ctx.lineTo(512, 64); ctx.stroke();
+      return canvasTex(c, { wrap: true, repeat: [2, 1] });
+    }
+
+    // Road signs
+    function makeRoadSignTex(type) {
+      const { c, ctx } = makeCanvas(256, 256);
+      ctx.clearRect(0, 0, 256, 256);
+      if (type === 'speed') {
+        ctx.fillStyle = '#fffaf0';
+        ctx.beginPath(); ctx.arc(128, 128, 112, 0, Math.PI * 2); ctx.fill();
+        ctx.lineWidth = 24; ctx.strokeStyle = '#df6a62'; ctx.stroke();
+        ctx.fillStyle = '#2d4568';
+        ctx.font = `900 104px ${FONT_JP}`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('30', 128, 134);
+      } else if (type === 'stop') {
+        ctx.fillStyle = '#df6660';
+        ctx.beginPath(); ctx.moveTo(18, 36); ctx.lineTo(238, 36); ctx.lineTo(128, 232); ctx.closePath(); ctx.fill();
+        ctx.lineWidth = 10; ctx.strokeStyle = '#fffaf0'; ctx.stroke();
+        ctx.fillStyle = '#fffaf0';
+        ctx.font = `900 44px ${FONT_JP}`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('止まれ', 128, 92);
+      } else if (type === 'crosswalk') {
+        ctx.fillStyle = '#4e91c4';
+        roundRect(ctx, 18, 18, 220, 220, 24);
+        ctx.strokeStyle = '#fffaf0'; ctx.lineWidth = 10;
+        ctx.strokeRect(26, 26, 204, 204);
+        ctx.fillStyle = '#fffaf0';
+        for (let i = 0; i < 4; i++) ctx.fillRect(46 + i * 44, 178, 26, 24);
+        // Clean geometric stylized crossing stripes & chevron arrow (no human silhouette!)
+        ctx.beginPath(); ctx.moveTo(128, 56); ctx.lineTo(180, 148); ctx.lineTo(76, 148); ctx.closePath();
+        ctx.fillStyle = '#fffaf0'; ctx.fill();
+        ctx.beginPath(); ctx.moveTo(128, 86); ctx.lineTo(156, 136); ctx.lineTo(100, 136); ctx.closePath();
+        ctx.fillStyle = '#4e91c4'; ctx.fill();
+      } else if (type === 'sea') {
+        ctx.fillStyle = '#4e9bbd';
+        roundRect(ctx, 12, 72, 232, 112, 16);
+        ctx.strokeStyle = '#fffaf0'; ctx.lineWidth = 8; ctx.stroke();
+        ctx.fillStyle = '#fffaf0';
+        ctx.font = `900 44px ${FONT_JP}`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('← うみ', 128, 130);
+      }
+      return canvasTex(c);
+    }
+
+    // Soft radial glow sprite texture
+    function makeGlowTex(rgbaInner, rgbaMid) {
+      const { c, ctx } = makeCanvas(128, 128);
+      const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 64);
+      g.addColorStop(0, rgbaInner);
+      g.addColorStop(0.42, rgbaMid);
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+      return canvasTex(c);
+    }
+
+    // Window anime reflection streak overlay texture
+    function makeGlassSheenTex() {
+      const { c, ctx } = makeCanvas(256, 256);
+      ctx.clearRect(0, 0, 256, 256);
+      ctx.save();
+      ctx.rotate(-0.45);
+      ctx.fillStyle = 'rgba(255,228,214,0.22)';
+      ctx.fillRect(-40, 110, 360, 26);
+      ctx.fillStyle = 'rgba(182,226,255,0.16)';
+      ctx.fillRect(-40, 148, 360, 12);
+      ctx.restore();
+      return canvasTex(c);
+    }
+
+    // Surfboard stripe graphic
+    function makeSurfboardTex(c1, c2, c3) {
+      const { c, ctx } = makeCanvas(128, 512);
+      ctx.fillStyle = c1; ctx.fillRect(0, 0, 128, 512);
+      ctx.fillStyle = c2; ctx.fillRect(46, 0, 36, 512);
+      ctx.fillStyle = c3; ctx.fillRect(0, 175, 128, 42);
+      ctx.fillStyle = '#fffaf2'; ctx.fillRect(0, 217, 128, 12);
+      return canvasTex(c);
+    }
+
+    // Striped beach umbrella texture
+    function makeUmbrellaTex(c1, c2, c3) {
+      const { c, ctx } = makeCanvas(512, 128);
+      const arr = [c1, c2, c3, c2];
+      const sw = 512 / 8;
+      for (let i = 0; i < 8; i++) {
+        ctx.fillStyle = arr[i % 4];
+        ctx.fillRect(i * sw, 0, sw + 1, 128);
+      }
+      return canvasTex(c);
+    }
+
+    // Magazine cover grid
+    function makeMagazineGridTex() {
+      const { c, ctx } = makeCanvas(256, 128);
+      ctx.fillStyle = '#53607a'; ctx.fillRect(0, 0, 256, 128);
+      const cols = ['#8ad2e0', '#f79f8b', '#ffe08f', '#89d4b6', '#c5a5df', '#f4a4b8'];
+      for (let r = 0; r < 2; r++) {
+        for (let i = 0; i < 5; i++) {
+          const x = 8 + i * 49, y = 8 + r * 58;
+          ctx.fillStyle = cols[(i + r * 2) % cols.length];
+          roundRect(ctx, x, y, 42, 50, 3);
+          ctx.fillStyle = '#fffbf2';
+          ctx.fillRect(x + 4, y + 6, 34, 8);
+          ctx.fillStyle = 'rgba(43,48,72,0.22)';
+          ctx.fillRect(x + 6, y + 20, 30, 22);
+        }
+      }
+      return canvasTex(c);
+    }
+
+    const TEX = {
+      fasciaMain: makeFasciaSignTex(1024, 192, true),
+      fasciaBlank: makeFasciaSignTex(512, 192, false),
+      awning: makeAwningTex(),
+      asphalt: makeAsphaltTex(),
+      sand: makeSandTex(),
+      wood: makeWoodTex('#c79667', '#9b6e42'),
+      woodDark: makeWoodTex('#9f764e', '#785535'),
+      seawall: makeSeawallTex(),
+      floorTile: makeFloorTileTex(),
+      doormat: makeDoormatTex(),
+      drinkChiller: makeDrinkChillerTex(),
+      shelfGoods: makeShelfGoodsTex(),
+      iceCream: makeIceCreamTex(),
+      magazines: makeMagazineGridTex(),
+      glassSheen: makeGlassSheenTex(),
+      vendMint: makeVendingFrontTex('#77ccb6'),
+      vendCoral: makeVendingFrontTex('#f08d7d'),
+      glowWarm: makeGlowTex('rgba(255,232,175,0.75)', 'rgba(255,198,132,0.26)'),
+      glowCool: makeGlowTex('rgba(190,238,248,0.65)', 'rgba(130,206,232,0.20)'),
+      mist: makeGlowTex('rgba(235,248,255,0.46)', 'rgba(210,238,252,0.18)'),
+      posters: [0, 1, 2, 3, 4].map(i => makePosterTex(i)),
+      surf1: makeSurfboardTex('#8cd3cf', '#fff9ee', '#f39175'),
+      surf2: makeSurfboardTex('#ffe09c', '#58aac2', '#f0868b'),
+      umbOpen: makeUmbrellaTex('#57a9c4', '#fff9ee', '#f39476'),
+      umbClosed: makeUmbrellaTex('#7fd0ba', '#fff9ee', '#f39476'),
+      signSpeed: makeRoadSignTex('speed'),
+      signStop: makeRoadSignTex('stop'),
+      signCross: makeRoadSignTex('crosswalk'),
+      signSea: makeRoadSignTex('sea'),
+      lbIce: makeLightboxTex('アイス', '#d5f3f7', '#89d6df', '#266b85', 'ice'),
+      lbDrink: makeLightboxTex('つめたい', '#e6f7f0', '#a6e0ca', '#296e5d', 'drink'),
+      lbSummer: makeLightboxTex('夏まつり', '#ffe9c9', '#f7b29c', '#a83c3c', 'fire'),
+    };
+
+    // =========================================================================
+    // 5. ANIME SUMMER-DUSK SKY DOME (PEACH ORANGE → CORAL → SEA-SALT → INDIGO)
+    // =========================================================================
+    const skyUniforms = {
+      uTime: { value: 0 },
+      uSunDir: { value: new THREE.Vector3(-0.72, 0.08, -0.68).normalize() },
+    };
+    const skyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(135, 48, 32),
+      new THREE.ShaderMaterial({
+        uniforms: skyUniforms,
+        side: THREE.BackSide,
+        depthWrite: false,
+        vertexShader: `
+          varying vec3 vWorldDir;
+          void main() {
+            vWorldDir = normalize(position);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform vec3 uSunDir;
+          varying vec3 vWorldDir;
+
+          float hash(vec2 p) {
+            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+          }
+          float noise(vec2 p) {
+            vec2 i = floor(p); vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(
+              mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+              mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
+              f.y
+            );
+          }
+          float fbm(vec2 p) {
+            float v = 0.0, a = 0.5;
+            for (int i = 0; i < 4; i++) {
+              v += a * noise(p); p *= 2.05; a *= 0.5;
+            }
+            return v;
+          }
+
+          void main() {
+            vec3 d = normalize(vWorldDir);
+            float h = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
+            float elev = max(d.y, 0.0);
+
+            vec3 cBottom = vec3(0.26, 0.34, 0.52);
+            vec3 cPeach  = vec3(1.00, 0.72, 0.54);
+            vec3 cCoral  = vec3(0.95, 0.57, 0.64);
+            vec3 cLilac  = vec3(0.49, 0.47, 0.72);
+            vec3 cSalt   = vec3(0.28, 0.48, 0.70);
+            vec3 cIndigo = vec3(0.13, 0.20, 0.38);
+
+            vec3 col = mix(cPeach, cCoral, smoothstep(0.0, 0.14, elev));
+            col = mix(col, cLilac, smoothstep(0.10, 0.28, elev));
+            col = mix(col, cSalt, smoothstep(0.22, 0.48, elev));
+            col = mix(col, cIndigo, smoothstep(0.45, 0.90, elev));
+
+            if (d.y < 0.0) {
+              col = mix(cCoral * 0.78, cBottom * 0.85, smoothstep(0.0, 0.28, -d.y));
+            }
+
+            // Warm sunset glow just dipped behind the sea horizon (restrained, no white blowout)
+            float sunDot = max(dot(d, normalize(vec3(uSunDir.x, max(uSunDir.y, 0.03), uSunDir.z))), 0.0);
+            col += vec3(0.95, 0.56, 0.36) * pow(sunDot, 5.0) * 0.28;
+            col += vec3(1.0, 0.82, 0.58) * pow(sunDot, 22.0) * 0.24;
+
+            // Stylized anime dusk clouds along horizon band
+            if (d.y > -0.02 && d.y < 0.42) {
+              vec2 uv = vec2(atan(d.z, d.x) * 2.2, elev * 4.5);
+              float n = fbm(uv + vec2(uTime * 0.008, 0.0));
+              float cloudMask = smoothstep(0.49, 0.66, n)
+                * smoothstep(-0.01, 0.06, d.y)
+                * (1.0 - smoothstep(0.18, 0.40, d.y));
+              // Layered warm peach underside & soft lavender top
+              float edge = smoothstep(0.48, 0.58, n) - smoothstep(0.58, 0.72, n);
+              vec3 cloudCol = mix(vec3(0.60, 0.54, 0.74), vec3(0.98, 0.72, 0.58), edge + pow(sunDot, 2.0) * 0.45);
+              col = mix(col, cloudCol, cloudMask * 0.68);
+            }
+
+            // Subtle early-evening star glints near zenith
+            if (d.y > 0.34) {
+              vec2 sg = floor(d.xz / (d.y + 0.1) * 42.0);
+              float st = hash(sg);
+              if (st > 0.992) {
+                float twinkle = 0.55 + 0.45 * sin(uTime * 1.8 + st * 90.0);
+                col += vec3(1.0, 0.96, 0.88) * twinkle * smoothstep(0.34, 0.7, d.y) * 0.55;
+              }
+            }
+
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      })
+    );
+    scene.add(skyDome);
+
+    // =========================================================================
+    // 6. LIGHTING (COOL BLUE TWILIGHT + PEACH SUNSET + WARM KONBINI GLOW)
+    // =========================================================================
+    const hemiLight = new THREE.HemisphereLight(0x769cd4, 0x564161, 0.48);
+    scene.add(hemiLight);
+
+    // Setting sun grazing from the sea horizon (-X, -Z)
+    const sunLight = new THREE.DirectionalLight(0xffa470, 0.62);
+    sunLight.position.set(-18, 12.5, -16);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 2;
+    sunLight.shadow.camera.far = 56;
+    const sc = 17.5;
+    sunLight.shadow.camera.left = -sc;
+    sunLight.shadow.camera.right = sc;
+    sunLight.shadow.camera.top = sc;
+    sunLight.shadow.camera.bottom = -sc;
+    sunLight.shadow.bias = -0.0007;
+    sunLight.shadow.normalBias = 0.06;
+    scene.add(sunLight);
+
+    // Soft cool sea-breeze fill from camera side so cel colors remain clean & luminous
+    const fillLight = new THREE.DirectionalLight(0x82abdf, 0.28);
+    fillLight.position.set(16, 15, 22);
+    scene.add(fillLight);
+
+    // Subtle warm dusk bounce from left-front edge
+    const rimLight = new THREE.DirectionalLight(0xeaa48c, 0.12);
+    rimLight.position.set(-10, 8, 18);
+    scene.add(rimLight);
+
+    // Warm interior store lights (creating unmistakable warm vs cool sanctuary contrast)
+    const storeLightMain = new THREE.PointLight(0xffd67d, 1.35, 13.0, 1.8);
+    storeLightMain.position.set(1.5, 2.65, -0.3);
+    scene.add(storeLightMain);
+
+    const storeLightSpill = new THREE.PointLight(0xffd27c, 0.72, 8.2, 2.0);
+    storeLightSpill.position.set(1.3, 1.9, 3.35);
+    scene.add(storeLightSpill);
+
+    const cornerLampLight = new THREE.PointLight(0xffc375, 0.62, 10.0, 2.0);
+    cornerLampLight.position.set(5.9, 4.7, 5.2);
+    scene.add(cornerLampLight);
+
+    const alleyLight = new THREE.PointLight(0xffc780, 0.48, 6.5, 2.0);
+    alleyLight.position.set(-3.1, 2.5, 0.2);
+    scene.add(alleyLight);
+
+    const lighthousePoint = new THREE.PointLight(0xffd178, 0.60, 7.5, 1.8);
+    lighthousePoint.position.set(-9.6, 3.55, -7.8);
+    scene.add(lighthousePoint);
+
+    // =========================================================================
+    // 7. SHARED SHORELINE & BEACH HEIGHTFIELD (GUARANTEES PERFECT FOAM MATCH!)
+    // =========================================================================
+    // Town solid zone occupies:
+    // - South coastal road & curbs: z >= 4.1 (all x)
+    // - Konbini/alley/parking/east road block: x >= -4.7 && z >= -5.2
+    function townDist(x, z) {
+      // Distance outside town retaining walls (negative inside town, positive on beach/sea)
+      const dSouth = 4.15 - z; // > 0 when north of south seawall (z < 4.15)
+      const dx = -4.7 - x;     // > 0 when west of alley wall (x < -4.7)
+      const dz = -5.15 - z;    // > 0 when north of store/parking/east seawall (z < -5.15)
+      // Distance outside rect { x >= -4.7, z >= -5.15 }
+      const dTownRect = Math.max(dx, dz);
+      // Smooth corner rounding near (-4.7, -5.15)
+      const cx = Math.max(dx, 0), cz = Math.max(dz, 0);
+      const roundedRect = (dx > 0 && dz > 0) ? Math.hypot(cx, cz) : dTownRect;
+      return Math.min(dSouth, roundedRect);
+    }
+
+    // Returns terrain height for beach & seabed (for x,z in beach/sea basin)
+    function beachHeight(x, z) {
+      const td = townDist(x, z);
+      // Smooth organic coastal bay: wider sandy beach near front-left stairs,
+      // tapering gracefully into deeper water along back-right seawall so tetrapods sit in water!
+      const wideFactor = smoothstep(5.2, -5.0, x);
+      const southCurve = smoothstep(-2.0, 4.1, z) * 1.15;
+      const bayBias = -0.22 * Math.sin(x * 0.36 + 0.5) + 0.18 * Math.cos(z * 0.44);
+      const shoreDist = 1.05 + wideFactor * 1.85 + southCurve + bayBias;
+      let h;
+      if (td <= 0) {
+        h = 0.08;
+      } else if (td < shoreDist) {
+        // Gentle dry-to-shoreline slope: +0.10 down to SEA_Y (-0.34)
+        const u = td / shoreDist;
+        h = 0.10 - 0.44 * Math.pow(u, 1.12);
+      } else {
+        // Underwater slope down to seabed at ~ -1.16
+        const u = clamp((td - shoreDist) / 4.0, 0, 1);
+        h = SEA_Y - 0.82 * smoothstep(0, 1, u);
+      }
+      // Subtle gentle sandy cove curve pulling the south-west water edge smoothly away from z=4.15
+      const swDist = Math.hypot((x + 11.2) * 0.9, (z - 0.8) * 0.85);
+      if (swDist < 2.2) {
+        h -= (1.0 - smoothstep(0.0, 2.2, swDist)) * 0.45;
+      }
+      // Slight gentle rocky shoal near lighthouse pier (-9.6, -7.8)
+      const lhDist = Math.hypot(x + 9.6, z + 7.8);
+      if (lhDist < 3.0) {
+        const bump = (1 - smoothstep(0.8, 3.0, lhDist)) * 0.48;
+        h = Math.max(h, -1.05 + bump);
+      }
+      return clamp(h, -1.28, 0.14);
+    }
+
+    // Bake heightmap DataTexture for exact match in sea & foam shaders
+    const HM_RES = 128;
+    const hmData = new Uint8Array(HM_RES * HM_RES * 4);
+    for (let j = 0; j < HM_RES; j++) {
+      const z = -BASE_HALF + (j / (HM_RES - 1)) * (BASE_HALF * 2);
+      for (let i = 0; i < HM_RES; i++) {
+        const x = -BASE_HALF + (i / (HM_RES - 1)) * (BASE_HALF * 2);
+        const h = beachHeight(x, z);
+        const td = townDist(x, z);
+        // Pack: R = height mapped [-1.4, 0.2] -> [0,1], G = townMask (1 if inside town)
+        const hn = Math.round(clamp((h + 1.4) / 1.6, 0, 1) * 255);
+        const tm = td <= -0.05 ? 255 : 0;
+        const idx = (j * HM_RES + i) * 4;
+        hmData[idx + 0] = hn;
+        hmData[idx + 1] = tm;
+        hmData[idx + 2] = 0;
+        hmData[idx + 3] = 255;
+      }
+    }
+    const heightMapTex = new THREE.DataTexture(hmData, HM_RES, HM_RES, THREE.RGBAFormat);
+    heightMapTex.minFilter = THREE.LinearFilter;
+    heightMapTex.magFilter = THREE.LinearFilter;
+    heightMapTex.needsUpdate = true;
+
+    // =========================================================================
+    // 8. COLLECTOR SQUARE BASE, GEOLOGICAL CUT, BEACH SAND & RESIN SEA VOLUME
+    // =========================================================================
+    const diorama = new THREE.Group();
+    scene.add(diorama);
+
+    // Pedestal dark matte slate collector rim
+    const plinthBase = mkBox(BASE_HALF * 2, 0.56, BASE_HALF * 2, toonMat(P.plinthDark, { grad: grad3 }), {
+      cast: false, receive: true, edge: true, edgeOpacity: 0.72, edgeColor: 0x111524,
+    });
+    setPos(plinthBase, 0, PLINTH_BOTTOM + 0.28, 0);
+    diorama.add(plinthBase);
+
+    // Recessed collector reveal groove
+    const plinthGroove = mkBox(BASE_HALF * 2 - 0.16, 0.12, BASE_HALF * 2 - 0.16, toonMat(P.plinthTrim, { grad: grad3 }), {
+      cast: false, receive: true, edge: false,
+    });
+    setPos(plinthGroove, 0, PLINTH_GROOVE - 0.06, 0);
+    diorama.add(plinthGroove);
+
+    // Clean inner earth slab under the town block (top sits at -0.035 to prevent ANY road z-fighting!)
+    const earthTop = -0.035;
+    const earthH = earthTop - PLINTH_GROOVE;
+    const earthSouth = mkBox(24.0, earthH, 7.85, toonMat(P.earthCut), {
+      cast: false, receive: true, edge: true, edgeOpacity: 0.45,
+    });
+    setPos(earthSouth, 0, PLINTH_GROOVE + earthH * 0.5, 4.15 + 7.85 * 0.5);
+    diorama.add(earthSouth);
+
+    const earthTown = mkBox(16.7, earthH, 9.3, toonMat(P.earthCut), {
+      cast: false, receive: true, edge: true, edgeOpacity: 0.45,
+    });
+    setPos(earthTown, -4.7 + 16.7 * 0.5, PLINTH_GROOVE + earthH * 0.5, -5.15 + 9.3 * 0.5);
+    diorama.add(earthTown);
+
+    // Subtle geological strata horizontal accent band along exposed South/East plinth sides
+    const strataSouth = mkBox(24.02, 0.24, 0.04, toonMat(P.earthStrata), { cast: false, receive: false });
+    setPos(strataSouth, 0, -0.82, 12.0);
+    diorama.add(strataSouth);
+    const strataEast = mkBox(0.04, 0.24, 17.16, toonMat(P.earthStrata), { cast: false, receive: false });
+    setPos(strataEast, 12.0, -0.82, 3.43);
+    diorama.add(strataEast);
+    const strataWestSouth = mkBox(0.04, 0.24, 7.86, toonMat(P.earthStrata), { cast: false, receive: false });
+    setPos(strataWestSouth, -12.0, -0.82, 8.08);
+    diorama.add(strataWestSouth);
+
+    // ---- Beach & Seabed Heightfield Mesh ----
+    const SEG = 88;
+    const beachGeo = new THREE.PlaneGeometry(BASE_HALF * 2, BASE_HALF * 2, SEG, SEG);
+    beachGeo.rotateX(-Math.PI / 2);
+    const bPos = beachGeo.attributes.position;
+    for (let i = 0; i < bPos.count; i++) {
+      const x = bPos.getX(i);
+      const z = bPos.getZ(i);
+      const td = townDist(x, z);
+      // Tuck vertex safely underneath town block so zero z-fighting occurs
+      const y = td <= -0.18 ? -0.65 : beachHeight(x, z);
+      bPos.setY(i, y);
+    }
+    beachGeo.computeVertexNormals();
+
+    // Custom beach toon+wet-sand shader so wet zone darkens & catches sunset shimmer!
+    const beachUniforms = {
+      uTime: { value: 0 },
+      uSeaY: { value: SEA_Y },
+      uSandTex: { value: TEX.sand },
+      uSunDir: { value: new THREE.Vector3(-0.72, 0.34, -0.60).normalize() },
+    };
+    const beachMat = new THREE.ShaderMaterial({
+      uniforms: beachUniforms,
+      vertexShader: `
+        varying vec3 vWorldPos;
+        varying vec3 vNormalW;
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          vNormalW = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uSeaY;
+        uniform sampler2D uSandTex;
+        uniform vec3 uSunDir;
+        varying vec3 vWorldPos;
+        varying vec3 vNormalW;
+        varying vec2 vUv;
+
+        void main() {
+          vec3 baseSand = texture2D(uSandTex, vUv * 4.5).rgb;
+          float ndl = dot(normalize(vNormalW), normalize(uSunDir)) * 0.5 + 0.5;
+          // Crisp anime 3-band shading
+          float toon = ndl > 0.68 ? 1.0 : (ndl > 0.42 ? 0.85 : 0.68);
+          vec3 dryCol = baseSand * vec3(1.02, 0.96, 0.90) * toon;
+          vec3 wetCol = baseSand * vec3(0.76, 0.66, 0.62) * toon;
+          vec3 deepSand = baseSand * vec3(0.56, 0.66, 0.72);
+
+          // Animated lapping wetness line
+          float tide = sin(uTime * 1.15 + vWorldPos.x * 0.25 - vWorldPos.z * 0.2) * 0.04;
+          float wetBand = 1.0 - smoothstep(uSeaY + 0.02 + tide, uSeaY + 0.20 + tide, vWorldPos.y);
+          float underwater = 1.0 - smoothstep(uSeaY - 0.12, uSeaY + 0.02, vWorldPos.y);
+          vec3 col = mix(dryCol, wetCol, wetBand);
+          col = mix(col, deepSand, underwater * 0.6);
+
+          // Soft peach sunset reflection shimmer on wet sand
+          vec3 viewDir = normalize(cameraPosition - vWorldPos);
+          vec3 halfV = normalize(uSunDir + viewDir);
+          float spec = pow(max(dot(normalize(vNormalW), halfV), 0.0), 26.0);
+          float shimmer = 0.75 + 0.25 * sin(uTime * 2.2 + vWorldPos.x * 3.0 + vWorldPos.z * 2.4);
+          col += vec3(1.0, 0.78, 0.64) * spec * wetBand * (1.0 - underwater) * 0.55 * shimmer;
+
+          // Subtle pastel dusk ambient tint
+          col = mix(col, vec3(0.62, 0.58, 0.74), 0.08);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    const beachMesh = new THREE.Mesh(beachGeo, beachMat);
+    beachMesh.receiveShadow = true;
+    diorama.add(beachMesh);
+
+    // Side geological sand-earth cross-section skirts under beach along West (-X), North (-Z), East (+X where z < -5.15)
+    function makeTerrainSkirt(axis, coord, minT, maxT, segs) {
+      const positions = [];
+      const uvs = [];
+      const indices = [];
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs;
+        const t = minT + (maxT - minT) * u;
+        const x = axis === 'z' ? t : coord;
+        const z = axis === 'z' ? coord : t;
+        const topY = beachHeight(x, z);
+        positions.push(x, topY, z);
+        uvs.push(u, 1);
+        positions.push(x, PLINTH_GROOVE, z);
+        uvs.push(u, 0);
+      }
+      for (let i = 0; i < segs; i++) {
+        const a = i * 2, b = i * 2 + 1, c = i * 2 + 2, d = i * 2 + 3;
+        indices.push(a, b, c, b, d, c);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      g.setIndex(indices);
+      g.computeVertexNormals();
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uSeaY: { value: SEA_Y } },
+        side: THREE.DoubleSide,
+        vertexShader: `varying vec2 vUv; varying vec3 vP; void main(){ vUv=uv; vP=(modelMatrix*vec4(position,1.0)).xyz; gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(position,1.0); }`,
+        fragmentShader: `
+          varying vec2 vUv; varying vec3 vP;
+          void main(){
+            vec3 cTop = vec3(0.84, 0.74, 0.59);
+            vec3 cMid = vec3(0.60, 0.54, 0.51);
+            vec3 cBot = vec3(0.37, 0.36, 0.42);
+            vec3 col = mix(cBot, cMid, smoothstep(0.0, 0.55, vUv.y));
+            col = mix(col, cTop, smoothstep(0.55, 0.90, vUv.y));
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      });
+      const m = new THREE.Mesh(g, mat);
+      diorama.add(m);
+    }
+    makeTerrainSkirt('x', -BASE_HALF, -BASE_HALF, 4.15, 48);
+    makeTerrainSkirt('z', -BASE_HALF, -BASE_HALF, BASE_HALF, 64);
+    makeTerrainSkirt('x', BASE_HALF, -BASE_HALF, -5.15, 32);
+
+    // ---- Translucent Resin Sea Surface (with animated waves & painted shoreline foam!) ----
+    const seaUniforms = {
+      uTime: { value: 0 },
+      uSeaY: { value: SEA_Y },
+      uHeightMap: { value: heightMapTex },
+      uSunDir: { value: new THREE.Vector3(-0.72, 0.16, -0.68).normalize() },
+      uLhPos: { value: new THREE.Vector3(-9.6, 3.55, -7.8) },
+      uLhAngle: { value: 0 },
+    };
+
+    const seaGeo = new THREE.PlaneGeometry(BASE_HALF * 2, BASE_HALF * 2, 96, 96);
+    seaGeo.rotateX(-Math.PI / 2);
+    const seaMat = new THREE.ShaderMaterial({
+      uniforms: seaUniforms,
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `
+        uniform float uTime;
+        uniform float uSeaY;
+        uniform sampler2D uHeightMap;
+        varying vec3 vWorldPos;
+        varying float vDepth;
+        varying float vTown;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vec2 hmUv = (wp.xz + 12.0) / 24.0;
+          vec4 hm = texture2D(uHeightMap, hmUv);
+          float terrainH = hm.r * 1.6 - 1.4;
+          vTown = hm.g;
+          vDepth = uSeaY - terrainH;
+
+          float w1 = sin(wp.x * 0.65 + wp.z * 0.55 - uTime * 1.45) * 0.028;
+          float w2 = cos(wp.x * 1.1 - wp.z * 0.85 - uTime * 1.05) * 0.015;
+          float w = (w1 + w2) * smoothstep(-0.05, 0.35, vDepth);
+          // Slight gentle tidal surge along shoreline
+          float surge = sin(uTime * 1.15 + wp.x * 0.25 - wp.z * 0.2) * 0.022;
+          wp.y = uSeaY + w + surge * smoothstep(-0.08, 0.2, vDepth);
+
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uSeaY;
+        uniform vec3 uSunDir;
+        uniform vec3 uLhPos;
+        uniform float uLhAngle;
+        varying vec3 vWorldPos;
+        varying float vDepth;
+        varying float vTown;
+
+        void main() {
+          if (vTown > 0.45 || vDepth < -0.025) discard;
+
+          float d = max(vDepth, 0.0);
+          // Luminous anime resin water gradient
+          vec3 cShallow = vec3(0.56, 0.88, 0.86);
+          vec3 cMid     = vec3(0.30, 0.68, 0.78);
+          vec3 cDeep    = vec3(0.16, 0.36, 0.58);
+          vec3 col = mix(cShallow, cMid, smoothstep(0.02, 0.34, d));
+          col = mix(col, cDeep, smoothstep(0.28, 0.90, d));
+
+          // Subtle sunset coral/peach sky reflection on ripples
+          float wavePattern = sin(vWorldPos.x * 1.35 + vWorldPos.z * 1.15 - uTime * 1.55);
+          float wavePattern2 = sin(vWorldPos.x * 2.1 - vWorldPos.z * 1.8 - uTime * 1.1);
+          float glints = smoothstep(0.76, 0.96, wavePattern * 0.6 + wavePattern2 * 0.4);
+          vec3 vDir = normalize(cameraPosition - vWorldPos);
+          float fres = pow(1.0 - max(vDir.y, 0.0), 2.2);
+          col = mix(col, vec3(0.96, 0.68, 0.62), fres * 0.36 + glints * 0.14);
+
+          // Sunset specular shimmer path across the water
+          vec3 nApprox = normalize(vec3(wavePattern * 0.08, 1.0, wavePattern2 * 0.08));
+          vec3 hVec = normalize(uSunDir + vDir);
+          float spec = pow(max(dot(nApprox, hVec), 0.0), 34.0);
+          col += vec3(1.0, 0.84, 0.68) * spec * 0.65;
+
+          // Subtle lighthouse warm pool sweeping across waves
+          vec2 toWater = vWorldPos.xz - uLhPos.xz;
+          float distLh = length(toWater);
+          vec2 dirW = toWater / max(distLh, 0.001);
+          vec2 bDir = vec2(cos(uLhAngle), sin(uLhAngle));
+          float beamHit = pow(max(abs(dot(dirW, bDir)), 0.0), 18.0) * (1.0 - smoothstep(1.2, 6.8, distLh));
+          col += vec3(1.0, 0.88, 0.62) * beamHit * 0.34;
+
+          // Crisp anime painted white shoreline foam lines
+          float edgeFoam = 1.0 - smoothstep(0.0, 0.068, d);
+          float bandPhase = fract(d * 5.2 + uTime * 0.28 + sin(vWorldPos.x * 0.8 + vWorldPos.z * 0.7) * 0.15);
+          float ribbon = smoothstep(0.42, 0.50, bandPhase) * (1.0 - smoothstep(0.56, 0.64, bandPhase));
+          float ribbonMask = (1.0 - smoothstep(0.08, 0.42, d)) * smoothstep(0.02, 0.06, d);
+          float totalFoam = clamp(edgeFoam * 0.92 + ribbon * ribbonMask * 0.78, 0.0, 1.0);
+
+          // Keep outer resin edge meniscus crisp white
+          float edgeDist = max(abs(vWorldPos.x), abs(vWorldPos.z));
+          float rimLine = smoothstep(11.86, 11.98, edgeDist) * 0.35;
+
+          col = mix(col, vec3(1.0, 0.98, 0.95), max(totalFoam, rimLine));
+          float alpha = mix(0.52, 0.80, smoothstep(0.0, 0.65, d));
+          alpha = mix(alpha, 0.94, totalFoam);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+    });
+    const seaMesh = new THREE.Mesh(seaGeo, seaMat);
+    seaMesh.renderOrder = 2;
+    diorama.add(seaMesh);
+
+    // Translucent poured-resin vertical ocean side walls (collector slice cross-section!)
+    const resinSideUniforms = {
+      uTime: { value: 0 },
+      uSeaY: { value: SEA_Y },
+    };
+    const resinSideMat = new THREE.ShaderMaterial({
+      uniforms: resinSideUniforms,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      vertexShader: `
+        uniform float uTime;
+        varying float vNormY;
+        varying vec3 vWp;
+        void main() {
+          vNormY = uv.y;
+          vec3 p = position;
+          if (uv.y > 0.95) {
+            p.y += sin(p.x * 0.65 + p.z * 0.55 - uTime * 1.45) * 0.026
+                 + cos(p.x * 1.1 - p.z * 0.85 - uTime * 1.05) * 0.013
+                 + sin(uTime * 1.15 + p.x * 0.25 - p.z * 0.2) * 0.02;
+          }
+          vWp = (modelMatrix * vec4(p, 1.0)).xyz;
+          gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(p, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        varying float vNormY;
+        varying vec3 vWp;
+        void main() {
+          vec3 cTop = vec3(0.50, 0.86, 0.87);
+          vec3 cMid = vec3(0.24, 0.56, 0.74);
+          vec3 cBot = vec3(0.14, 0.29, 0.52);
+          vec3 col = mix(cBot, cMid, smoothstep(0.0, 0.58, vNormY));
+          col = mix(col, cTop, smoothstep(0.58, 0.96, vNormY));
+
+          // Subtle shimmering vertical resin caustics
+          float ray = pow(0.5 + 0.5 * sin(vWp.x * 2.4 + vWp.z * 2.1 + uTime * 1.1 + vNormY * 1.5), 4.0);
+          col += vec3(0.65, 0.95, 0.98) * ray * 0.14 * vNormY;
+
+          // Bright glass meniscus rim at top surface
+          float meniscus = smoothstep(0.92, 0.99, vNormY);
+          col = mix(col, vec3(0.98, 0.97, 0.95), meniscus * 0.82);
+
+          float alpha = mix(0.76, 0.54, vNormY);
+          alpha = mix(alpha, 0.90, meniscus);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+    });
+
+    function makeResinEdgeWall(axis, coord, minT, maxT, segs) {
+      const positions = [], uvs = [], indices = [];
+      let vIdx = 0;
+      for (let i = 0; i < segs; i++) {
+        const t0 = minT + (maxT - minT) * (i / segs);
+        const t1 = minT + (maxT - minT) * ((i + 1) / segs);
+        const x0 = axis === 'z' ? t0 : coord;
+        const z0 = axis === 'z' ? coord : t0;
+        const x1 = axis === 'z' ? t1 : coord;
+        const z1 = axis === 'z' ? coord : t1;
+        const b0 = beachHeight(x0, z0);
+        const b1 = beachHeight(x1, z1);
+        if (b0 >= SEA_Y - 0.01 && b1 >= SEA_Y - 0.01) continue;
+        const y0 = Math.min(b0, SEA_Y);
+        const y1 = Math.min(b1, SEA_Y);
+        positions.push(x0, y0, z0, x1, y1, z1, x1, SEA_Y, z1, x0, SEA_Y, z0);
+        uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+        indices.push(vIdx, vIdx + 1, vIdx + 2, vIdx, vIdx + 2, vIdx + 3);
+        vIdx += 4;
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      g.setIndex(indices);
+      const m = new THREE.Mesh(g, resinSideMat);
+      m.renderOrder = 3;
+      diorama.add(m);
+    }
+    makeResinEdgeWall('x', -BASE_HALF, -BASE_HALF, 4.15, 64);
+    makeResinEdgeWall('z', -BASE_HALF, -BASE_HALF, BASE_HALF, 88);
+    makeResinEdgeWall('x', BASE_HALF, -BASE_HALF, -5.15, 40);
+
+    // =========================================================================
+    // 9. ROADS, SIDEWALKS, ALLEY, SEAWALL, CROSSWALKS, PUDDLES & DRAIN GRATES
+    // =========================================================================
+    const asphaltMat = toonMat(0xffffff, { map: TEX.asphalt, grad: gradSoft });
+    const concreteMat = toonMat(P.concrete, { grad: grad3 });
+    const concreteDarkMat = toonMat(P.concreteDark, { grad: grad3 });
+    const seawallMat = toonMat(0xffffff, { map: TEX.seawall, grad: grad3 });
+
+    // South main road: z = 5.0..9.8, x = -12..12
+    const roadSouth = mkBox(24.0, 0.04, 4.8, asphaltMat, { cast: false, receive: true });
+    setPos(roadSouth, 0, ROAD_Y - 0.02, 7.4);
+    diorama.add(roadSouth);
+
+    // East corner road: x = 8.6..11.6, z = -4.9..5.0
+    const roadEast = mkBox(3.0, 0.04, 9.9, asphaltMat, { cast: false, receive: true });
+    setPos(roadEast, 10.1, ROAD_Y - 0.02, 0.05);
+    diorama.add(roadEast);
+
+    // Parking lot apron: x = 5.8..8.6, z = -4.9..5.0
+    const parkingLot = mkBox(2.8, 0.04, 9.9, toonMat(0x5a657b, { grad: gradSoft }), { cast: false, receive: true });
+    setPos(parkingLot, 7.2, ROAD_Y - 0.02, 0.05);
+    diorama.add(parkingLot);
+
+    // Outer South narrow sidewalk/curb (z = 9.8..12.0)
+    const southOuterWalk = mkBox(24.0, SIDEWALK_Y, 2.2, concreteMat, {
+      cast: false, receive: true, edge: true, edgeOpacity: 0.35,
+    });
+    setPos(southOuterWalk, 0, SIDEWALK_Y * 0.5, 10.9);
+    diorama.add(southOuterWalk);
+
+    // Outer East narrow curb (x = 11.6..12.0, z = -5.15..9.8)
+    const eastOuterCurb = mkBox(0.4, SIDEWALK_Y, 14.95, concreteMat, {
+      cast: false, receive: true, edge: true, edgeOpacity: 0.32,
+    });
+    setPos(eastOuterCurb, 11.8, SIDEWALK_Y * 0.5, 2.325);
+    diorama.add(eastOuterCurb);
+
+    // Coastal promenade sidewalk along beach edge (x = -12.0..-4.6, z = 4.15..5.0)
+    const coastWalk = mkBox(7.4, SIDEWALK_Y, 0.85, concreteMat, {
+      cast: false, receive: true, edge: true, edgeOpacity: 0.35,
+    });
+    setPos(coastWalk, -8.3, SIDEWALK_Y * 0.5, 4.575);
+    diorama.add(coastWalk);
+
+    // Konbini front & side raised concrete apron (x = -2.2..6.0, z = -4.4..5.0)
+    const storeApron = mkBox(8.2, SIDEWALK_Y, 9.4, toonMat(0xd9d2c8), {
+      cast: false, receive: true, edge: true, edgeOpacity: 0.32,
+    });
+    setPos(storeApron, 1.9, SIDEWALK_Y * 0.5, 0.3);
+    diorama.add(storeApron);
+
+    // Cute alley flagstone walkway (x = -4.7..-2.2, z = -4.4..5.0)
+    const alleyBase = mkBox(2.5, ALLEY_Y, 9.4, toonMat(P.alleyStone), {
+      cast: false, receive: true, edge: true, edgeOpacity: 0.25,
+    });
+    setPos(alleyBase, -3.45, ALLEY_Y * 0.5, 0.3);
+    diorama.add(alleyBase);
+    // Individual stepping flagstones down the alley
+    for (let z = -3.8; z <= 4.3; z += 0.92) {
+      const stone = mkBox(1.5 + (rand() - 0.5) * 0.25, 0.025, 0.68, toonMat(rand() > 0.5 ? 0xe5dcd0 : 0xcfc7bc), {
+        cast: false, receive: true, edge: true, edgeOpacity: 0.24,
+      });
+      setPos(stone, -3.48 + (rand() - 0.5) * 0.14, ALLEY_Y + 0.012, z);
+      diorama.add(stone);
+    }
+
+    // Back seawall / viewing strip (x = -2.2..12.0, z = -5.15..-4.4)
+    const backWalk = mkBox(14.2, SIDEWALK_Y, 0.75, concreteMat, {
+      cast: false, receive: true, edge: true, edgeOpacity: 0.3,
+    });
+    setPos(backWalk, 4.9, SIDEWALK_Y * 0.5, -4.775);
+    diorama.add(backWalk);
+
+    // Low seawall retaining walls along the beach boundary (broken cleanly at wooden stair openings!)
+    function addSeawallSegment(x1, z1, x2, z2, h = 0.68) {
+      const len = Math.hypot(x2 - x1, z2 - z1);
+      const wall = mkBox(len, h, 0.28, seawallMat, { edge: true, edgeOpacity: 0.34 });
+      setPos(wall, (x1 + x2) * 0.5, h * 0.5 - 0.16, (z1 + z2) * 0.5);
+      wall.rotation.y = -Math.atan2(z2 - z1, x2 - x1);
+      diorama.add(wall);
+      const cap = mkBox(len + 0.04, 0.08, 0.36, toonMat(0xe2ddd4), { edge: true, edgeOpacity: 0.38 });
+      setPos(cap, (x1 + x2) * 0.5, h - 0.14, (z1 + z2) * 0.5);
+      cap.rotation.y = wall.rotation.y;
+      diorama.add(cap);
+    }
+    // South coast seawall (opening at x = -7.4..-5.8 for beach stairs!)
+    addSeawallSegment(-12.0, 4.16, -7.45, 4.16, 0.72);
+    addSeawallSegment(-5.75, 4.16, -4.65, 4.16, 0.72);
+    // Low alley flank wall overlooking beach (with small open view rail feeling)
+    addSeawallSegment(-4.68, 4.16, -4.68, -4.4, 0.52);
+    // Back seawall behind konbini & east road
+    addSeawallSegment(-2.0, -5.06, 11.98, -5.06, 0.76);
+
+    // Road markings: lane lines, edge lines, parking stall, reflective zebra crosswalks!
+    const paintMat = toonMat(0xf4efe6, { emissive: 0xffe2c4, emissiveIntensity: 0.06 });
+    const paintRefMat = new THREE.MeshStandardMaterial({
+      color: 0xf4eee4,
+      roughness: 0.28,
+      metalness: 0.12,
+      emissive: 0xffd2b8,
+      emissiveIntensity: 0.08,
+    });
+
+    // South road white edge lines
+    const edgeN = mkBox(24.0, 0.01, 0.11, paintMat, { cast: false });
+    setPos(edgeN, 0, ROAD_Y + 0.008, 5.18); diorama.add(edgeN);
+    const edgeS = mkBox(24.0, 0.01, 0.11, paintMat, { cast: false });
+    setPos(edgeS, 0, ROAD_Y + 0.008, 9.62); diorama.add(edgeS);
+    // Dashed center line
+    for (let x = -11.0; x <= 11.0; x += 1.65) {
+      if (x > 0.2 && x < 4.4) continue; // gap for crosswalk
+      const dash = mkBox(0.95, 0.01, 0.09, paintMat, { cast: false });
+      setPos(dash, x, ROAD_Y + 0.008, 7.4);
+      diorama.add(dash);
+    }
+    // East road dashed center line
+    for (let z = -4.2; z <= 4.4; z += 1.55) {
+      if (z > 1.7 && z < 4.4) continue;
+      const dash = mkBox(0.09, 0.01, 0.88, paintMat, { cast: false });
+      setPos(dash, 10.1, ROAD_Y + 0.008, z);
+      diorama.add(dash);
+    }
+    // Parking stall white lines (for the light-blue kei truck!)
+    const pLine1 = mkBox(0.08, 0.012, 3.85, paintMat, { cast: false });
+    setPos(pLine1, 6.26, ROAD_Y + 0.008, -0.7); diorama.add(pLine1);
+    const pLine2 = mkBox(0.08, 0.012, 3.85, paintMat, { cast: false });
+    setPos(pLine2, 8.26, ROAD_Y + 0.008, -0.7); diorama.add(pLine2);
+    const pLineBack = mkBox(2.08, 0.012, 0.08, paintMat, { cast: false });
+    setPos(pLineBack, 7.26, ROAD_Y + 0.008, -2.62); diorama.add(pLineBack);
+    // Concrete wheel stops
+    [-0.5, 0.5].forEach(dx => {
+      const ws = mkBox(0.55, 0.11, 0.16, concreteDarkMat, { edge: true, edgeOpacity: 0.35 });
+      setPos(ws, 7.26 + dx, ROAD_Y + 0.055, -2.28);
+      diorama.add(ws);
+    });
+
+    // Tactile yellow paving strip right before entrance & crosswalk
+    for (let i = 0; i < 6; i++) {
+      const tp = mkBox(0.32, 0.018, 0.32, toonMat(0xf0c75a), { cast: false, edge: true, edgeOpacity: 0.25 });
+      setPos(tp, 0.48 + i * 0.34, SIDEWALK_Y + 0.009, 4.72);
+      diorama.add(tp);
+    }
+
+    // Reflective Zebra Crosswalk 1: South road (x = 0.8..3.8, z = 5.35..9.45)
+    for (let i = 0; i < 6; i++) {
+      const stripe = mkBox(2.65, 0.014, 0.42, paintRefMat, { cast: false, receive: true });
+      setPos(stripe, 2.2, ROAD_Y + 0.009, 5.62 + i * 0.71);
+      diorama.add(stripe);
+    }
+    // Reflective Zebra Crosswalk 2: East road (x = 8.9..11.3, z = 2.0..4.2)
+    for (let i = 0; i < 4; i++) {
+      const stripe = mkBox(0.38, 0.014, 1.95, paintRefMat, { cast: false, receive: true });
+      setPos(stripe, 9.15 + i * 0.62, ROAD_Y + 0.009, 3.25);
+      diorama.add(stripe);
+    }
+
+    // Drainage gutter grates along curb edges
+    function addDrainGrate(x, z, rotY = 0) {
+      const g = new THREE.Group();
+      const frame = mkBox(0.76, 0.025, 0.30, toonMat(0x525a6a), { cast: false, edge: true, edgeOpacity: 0.5 });
+      g.add(frame);
+      for (let i = -3; i <= 3; i++) {
+        const slot = mkBox(0.055, 0.03, 0.22, toonMat(0x282d3d), { cast: false });
+        slot.position.x = i * 0.095;
+        g.add(slot);
+      }
+      g.rotation.y = rotY;
+      setPos(g, x, ROAD_Y + 0.005, z);
+      diorama.add(g);
+    }
+    addDrainGrate(-0.6, 5.14);
+    addDrainGrate(5.0, 5.14);
+    addDrainGrate(8.75, 0.4, Math.PI / 2);
+    addDrainGrate(8.75, -3.4, Math.PI / 2);
+
+    // Animated Shallow Puddles (sunset sky + konbini warm reflection shader!)
+    const puddleUniforms = {
+      uTime: { value: 0 },
+      uDripRipple: { value: 0 },
+    };
+    function makePuddle(sx, sz, x, y, z, rotY, isDripTarget = false) {
+      const shape = new THREE.Shape();
+      shape.absellipse(0, 0, sx, sz, 0, Math.PI * 2, false, 0);
+      const pts = [];
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2;
+        const wob = 1 + 0.14 * Math.sin(a * 3 + x) + 0.08 * Math.cos(a * 5 - z);
+        pts.push(new THREE.Vector2(Math.cos(a) * sx * wob, Math.sin(a) * sz * wob));
+      }
+      const pGeo = new THREE.ShapeGeometry(new THREE.Shape(pts), 24);
+      pGeo.rotateX(-Math.PI / 2);
+      const pMat = new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: puddleUniforms.uTime,
+          uDripRipple: isDripTarget ? puddleUniforms.uDripRipple : { value: -1.0 },
+          uWarm: { value: new THREE.Color(isDripTarget ? 0xffd79e : 0xffbd94) },
+        },
+        transparent: true,
+        depthWrite: false,
+        vertexShader: `varying vec2 vL; varying vec3 vW; void main(){ vL = position.xz; vec4 wp = modelMatrix * vec4(position,1.0); vW = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uDripRipple;
+          uniform vec3 uWarm;
+          varying vec2 vL;
+          varying vec3 vW;
+          void main() {
+            float r = length(vL);
+            float shimmer = 0.5 + 0.5 * sin(vW.x * 5.0 + vW.z * 3.5 + uTime * 2.2);
+            vec3 skyRef = mix(vec3(0.45, 0.65, 0.88), uWarm, 0.42 + 0.25 * shimmer);
+            float ring = 0.0;
+            if (uDripRipple >= 0.0) {
+              float d = abs(r - uDripRipple * 0.48);
+              ring += (1.0 - smoothstep(0.0, 0.045, d)) * (1.0 - uDripRipple);
+              float d2 = abs(r - max(uDripRipple - 0.22, 0.0) * 0.48);
+              ring += (1.0 - smoothstep(0.0, 0.035, d2)) * (1.0 - uDripRipple) * 0.5;
+            }
+            vec3 col = mix(skyRef, vec3(1.0, 0.96, 0.92), clamp(ring, 0.0, 1.0));
+            gl_FragColor = vec4(col, 0.58 + ring * 0.35);
+          }
+        `,
+      });
+      const m = new THREE.Mesh(pGeo, pMat);
+      m.rotation.y = rotY;
+      setPos(m, x, y, z);
+      m.renderOrder = 2;
+      diorama.add(m);
+    }
+    makePuddle(1.12, 0.56, 5.35, ROAD_Y + 0.015, 6.65, 0.18, false);
+    makePuddle(0.95, 0.48, -1.6, ROAD_Y + 0.015, 8.2, -0.25, false);
+    makePuddle(0.75, 0.42, 9.6, ROAD_Y + 0.015, 0.8, 1.2, false);
+    // Alley puddle directly under the dripping AC compressor!
+    makePuddle(0.56, 0.42, -2.55, ALLEY_Y + 0.018, -1.78, 0.05, true);
+
+    // =========================================================================
+    // 10. KONBINI BUILDING EXTERIOR (UMIKAZE MART — うみかぜマート)
+    // =========================================================================
+    const konbini = new THREE.Group();
+    diorama.add(konbini);
+
+    const kX0 = -2.0, kX1 = 5.4, kZ0 = -3.6, kZ1 = 2.6;
+    const kW = kX1 - kX0, kD = kZ1 - kZ0;
+    const kCx = (kX0 + kX1) * 0.5, kCz = (kZ0 + kZ1) * 0.5;
+    const kTopY = 3.40;
+    const wallH = kTopY - STORE_FLOOR_Y;
+
+    // Raised floor slab
+    const floorSlab = mkBox(kW, STORE_FLOOR_Y - SIDEWALK_Y, kD, toonMat(0xebe3d5), {
+      cast: false, receive: true, edge: true, edgeOpacity: 0.35,
+    });
+    setPos(floorSlab, kCx, (STORE_FLOOR_Y + SIDEWALK_Y) * 0.5, kCz);
+    konbini.add(floorSlab);
+
+    // Interior tiled floor with directional markings
+    const interiorFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(kW - 0.18, kD - 0.18),
+      toonMat(0xffffff, { map: TEX.floorTile, grad: gradSoft })
+    );
+    interiorFloor.rotation.x = -Math.PI / 2;
+    setPos(interiorFloor, kCx, STORE_FLOOR_Y + 0.008, kCz);
+    interiorFloor.receiveShadow = true;
+    konbini.add(interiorFloor);
+
+    const wallMat = toonMat(P.creamWall, { grad: grad3 });
+    const slateMat = toonMat(P.frameSlate, { grad: grad3 });
+
+    // North solid back wall (z = kZ0)
+    const backWall = mkBox(kW, wallH, 0.22, wallMat, { edge: true, edgeOpacity: 0.34 });
+    setPos(backWall, kCx, STORE_FLOOR_Y + wallH * 0.5, kZ0 + 0.11);
+    konbini.add(backWall);
+
+    // West alley wall (x = kX0) with high clerestory warm window opening
+    const wLower = mkBox(0.22, 2.02, kD, wallMat, { edge: true, edgeOpacity: 0.34 });
+    setPos(wLower, kX0 + 0.11, STORE_FLOOR_Y + 1.01, kCz);
+    konbini.add(wLower);
+    const wUpper = mkBox(0.22, 0.42, kD, wallMat, { edge: true, edgeOpacity: 0.34 });
+    setPos(wUpper, kX0 + 0.11, kTopY - 0.21, kCz);
+    konbini.add(wUpper);
+    const wPillarF = mkBox(0.22, 0.72, 1.0, wallMat, { edge: true, edgeOpacity: 0.3 });
+    setPos(wPillarF, kX0 + 0.11, STORE_FLOOR_Y + 2.38, kZ1 - 0.5);
+    konbini.add(wPillarF);
+    const wPillarB = mkBox(0.22, 0.72, 1.5, wallMat, { edge: true, edgeOpacity: 0.3 });
+    setPos(wPillarB, kX0 + 0.11, STORE_FLOOR_Y + 2.38, kZ0 + 0.75);
+    konbini.add(wPillarB);
+    // Glowing frosted clerestory window into alley
+    const clerestory = mkBox(0.05, 0.68, 3.66, toonMat(0xfff0c4, { emissive: 0xffd98f, emissiveIntensity: 0.72 }));
+    setPos(clerestory, kX0 + 0.10, STORE_FLOOR_Y + 2.38, 0.15);
+    konbini.add(clerestory);
+
+    // Front curtain wall pillars & low knee wall (z = kZ1)
+    const fKneeL = mkBox(1.88, 0.30, 0.22, wallMat, { edge: true, edgeOpacity: 0.36 });
+    setPos(fKneeL, -0.94, STORE_FLOOR_Y + 0.15, kZ1 - 0.11);
+    konbini.add(fKneeL);
+    const fKneeR = mkBox(2.58, 0.30, 0.22, wallMat, { edge: true, edgeOpacity: 0.36 });
+    setPos(fKneeR, 4.02, STORE_FLOOR_Y + 0.15, kZ1 - 0.11);
+    konbini.add(fKneeR);
+    // Pastel blue wainscot trim on knee walls
+    const fTrimL = mkBox(1.90, 0.08, 0.24, toonMat(P.saltBlue));
+    setPos(fTrimL, -0.94, STORE_FLOOR_Y + 0.30, kZ1 - 0.11); konbini.add(fTrimL);
+    const fTrimR = mkBox(2.60, 0.08, 0.24, toonMat(P.saltBlue));
+    setPos(fTrimR, 4.02, STORE_FLOOR_Y + 0.30, kZ1 - 0.11); konbini.add(fTrimR);
+
+    // Structural front pillars
+    [[-1.84, 0.32], [0.06, 0.22], [2.56, 0.22], [5.24, 0.32]].forEach(([px, pw]) => {
+      const pil = mkBox(pw, wallH, 0.26, wallMat, { edge: true, edgeOpacity: 0.38 });
+      setPos(pil, px, STORE_FLOOR_Y + wallH * 0.5, kZ1 - 0.11);
+      konbini.add(pil);
+    });
+    // Top transom beam along front
+    const fTransom = mkBox(kW, 0.32, 0.24, wallMat, { edge: true, edgeOpacity: 0.32 });
+    setPos(fTransom, kCx, kTopY - 0.16, kZ1 - 0.11);
+    konbini.add(fTransom);
+
+    // East/Right side solid corner section + huge panoramic window overlooking parking lot!
+    const eBackSolid = mkBox(0.24, wallH, 1.85, wallMat, { edge: true, edgeOpacity: 0.34 });
+    setPos(eBackSolid, kX1 - 0.12, STORE_FLOOR_Y + wallH * 0.5, kZ0 + 0.925);
+    konbini.add(eBackSolid);
+    const eKnee = mkBox(0.22, 0.30, 4.18, wallMat, { edge: true, edgeOpacity: 0.36 });
+    setPos(eKnee, kX1 - 0.11, STORE_FLOOR_Y + 0.15, 0.32);
+    konbini.add(eKnee);
+    const eTrim = mkBox(0.24, 0.08, 4.18, toonMat(P.saltBlue));
+    setPos(eTrim, kX1 - 0.11, STORE_FLOOR_Y + 0.30, 0.32); konbini.add(eTrim);
+    const eTransom = mkBox(0.24, 0.32, 4.35, wallMat, { edge: true, edgeOpacity: 0.32 });
+    setPos(eTransom, kX1 - 0.11, kTopY - 0.16, 0.32); konbini.add(eTransom);
+
+    // Vertical slim window mullions
+    [-0.90, 3.88].forEach(mx => {
+      const mul = mkBox(0.055, wallH - 0.62, 0.07, slateMat);
+      setPos(mul, mx, STORE_FLOOR_Y + 1.60, kZ1 - 0.10); konbini.add(mul);
+    });
+    [-0.35, 1.05].forEach(mz => {
+      const mul = mkBox(0.07, wallH - 0.62, 0.055, slateMat);
+      setPos(mul, kX1 - 0.10, STORE_FLOOR_Y + 1.60, mz); konbini.add(mul);
+    });
+
+    // Clear anime glass panes (very low opacity so interior shines crystal clear!)
+    const glassMat = new THREE.MeshBasicMaterial({
+      color: 0xd8effa,
+      map: TEX.glassSheen,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const glassFrontL = new THREE.Mesh(new THREE.PlaneGeometry(1.74, wallH - 0.64), glassMat);
+    setPos(glassFrontL, -0.92, STORE_FLOOR_Y + 1.61, kZ1 - 0.08); glassFrontL.renderOrder = 4; konbini.add(glassFrontL);
+    const glassFrontR = new THREE.Mesh(new THREE.PlaneGeometry(2.44, wallH - 0.64), glassMat);
+    setPos(glassFrontR, 3.89, STORE_FLOOR_Y + 1.61, kZ1 - 0.08); glassFrontR.renderOrder = 4; konbini.add(glassFrontR);
+    const glassSideE = new THREE.Mesh(new THREE.PlaneGeometry(4.08, wallH - 0.64), glassMat);
+    glassSideE.rotation.y = Math.PI / 2;
+    setPos(glassSideE, kX1 - 0.08, STORE_FLOOR_Y + 1.61, 0.31); glassSideE.renderOrder = 4; konbini.add(glassSideE);
+
+    // ---- Sliding Automatic Double Glass Doors (animated!) ----
+    const autoDoorGroup = new THREE.Group();
+    const doorCenterX = 1.31;
+    const doorW = 1.14, doorH = 2.52;
+    const sensorBar = mkBox(2.38, 0.14, 0.16, slateMat, { edge: true, edgeOpacity: 0.45 });
+    setPos(sensorBar, doorCenterX, STORE_FLOOR_Y + 2.66, kZ1 - 0.04);
+    konbini.add(sensorBar);
+    const sensorLed = mkBox(0.18, 0.04, 0.05, toonMat(0x88f0be, { emissive: 0x6ce8ac, emissiveIntensity: 0.9 }));
+    setPos(sensorLed, doorCenterX, STORE_FLOOR_Y + 2.63, kZ1 + 0.045);
+    konbini.add(sensorLed);
+
+    function makeDoorLeaf() {
+      const leaf = new THREE.Group();
+      const pane = new THREE.Mesh(new THREE.PlaneGeometry(doorW - 0.12, doorH - 0.16), glassMat);
+      pane.renderOrder = 4;
+      leaf.add(pane);
+      // Sleek frames
+      const stL = mkBox(0.06, doorH, 0.06, slateMat); stL.position.x = -doorW / 2 + 0.03; leaf.add(stL);
+      const stR = mkBox(0.06, doorH, 0.06, slateMat); stR.position.x = doorW / 2 - 0.03; leaf.add(stR);
+      const stT = mkBox(doorW, 0.07, 0.06, slateMat); stT.position.y = doorH / 2 - 0.035; leaf.add(stT);
+      const stB = mkBox(doorW, 0.14, 0.06, slateMat); stB.position.y = -doorH / 2 + 0.07; leaf.add(stB);
+      // Cute konbini wave safety decal band at waist height
+      const band1 = mkBox(doorW - 0.08, 0.07, 0.025, toonMat(P.saltBlue)); band1.position.y = -0.10; leaf.add(band1);
+      const band2 = mkBox(doorW - 0.08, 0.04, 0.025, toonMat(P.peach)); band2.position.y = -0.18; leaf.add(band2);
+      return leaf;
+    }
+    const doorLeft = makeDoorLeaf();
+    const doorRight = makeDoorLeaf();
+    setPos(doorLeft, doorCenterX - doorW * 0.5 + 0.01, STORE_FLOOR_Y + doorH * 0.5, kZ1 - 0.06);
+    setPos(doorRight, doorCenterX + doorW * 0.5 - 0.01, STORE_FLOOR_Y + doorH * 0.5, kZ1 - 0.06);
+    autoDoorGroup.add(doorLeft, doorRight);
+    konbini.add(autoDoorGroup);
+
+    // Warm light floor spill decal that brightens & expands slightly when auto doors open!
+    const doorSpillMat = new THREE.MeshBasicMaterial({
+      color: 0xffdf99,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+    });
+    const doorSpill = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 1.55), doorSpillMat);
+    doorSpill.rotation.x = -Math.PI / 2;
+    setPos(doorSpill, doorCenterX, SIDEWALK_Y + 0.012, kZ1 + 0.72);
+    doorSpill.renderOrder = 2;
+    konbini.add(doorSpill);
+
+    // ---- Roof, Illuminated Wrap-around Fascia Signboard & Rooftop Details ----
+    const fasciaH = 0.94;
+    const fasciaCore = mkBox(kW + 0.34, fasciaH, kD + 0.34, toonMat(0xfff5e4), {
+      edge: true, edgeOpacity: 0.45,
+    });
+    setPos(fasciaCore, kCx, kTopY + fasciaH * 0.5 - 0.08, kCz);
+    konbini.add(fasciaCore);
+
+    // Illuminated sign panels (subtle glow modulated gently in animation loop!)
+    const fasciaSignMatMain = toonMat(0xffffff, {
+      map: TEX.fasciaMain,
+      emissive: 0xffd79e,
+      emissiveMap: TEX.fasciaMain,
+      emissiveIntensity: 0.44,
+    });
+    const fasciaSignMatSide = toonMat(0xffffff, {
+      map: TEX.fasciaBlank,
+      emissive: 0xffd59c,
+      emissiveMap: TEX.fasciaBlank,
+      emissiveIntensity: 0.36,
+    });
+    // Front (+Z) main sign
+    const signFront = new THREE.Mesh(new THREE.PlaneGeometry(kW + 0.32, fasciaH - 0.06), fasciaSignMatMain);
+    setPos(signFront, kCx, kTopY + fasciaH * 0.5 - 0.08, kZ1 + 0.18);
+    konbini.add(signFront);
+    // Right (+X) side sign (facing street corner & parking lot!)
+    const signRight = new THREE.Mesh(new THREE.PlaneGeometry(kD + 0.32, fasciaH - 0.06), fasciaSignMatMain);
+    signRight.rotation.y = Math.PI / 2;
+    setPos(signRight, kX1 + 0.18, kTopY + fasciaH * 0.5 - 0.08, kCz);
+    konbini.add(signRight);
+    // Left (-X) & Back (-Z) clean striped fascia wrap
+    const signLeft = new THREE.Mesh(new THREE.PlaneGeometry(kD + 0.32, fasciaH - 0.06), fasciaSignMatSide);
+    signLeft.rotation.y = -Math.PI / 2;
+    setPos(signLeft, kX0 - 0.18, kTopY + fasciaH * 0.5 - 0.08, kCz);
+    konbini.add(signLeft);
+    const signBack = new THREE.Mesh(new THREE.PlaneGeometry(kW + 0.32, fasciaH - 0.06), fasciaSignMatSide);
+    signBack.rotation.y = Math.PI;
+    setPos(signBack, kCx, kTopY + fasciaH * 0.5 - 0.08, kZ0 - 0.18);
+    konbini.add(signBack);
+
+    // Parapet cap & recessed flat roof deck
+    const roofParapet = mkBox(kW + 0.44, 0.14, kD + 0.44, toonMat(P.saltBlue), { edge: true, edgeOpacity: 0.52 });
+    setPos(roofParapet, kCx, kTopY + fasciaH - 0.04, kCz);
+    konbini.add(roofParapet);
+    const roofDeck = mkBox(kW - 0.06, 0.12, kD - 0.06, toonMat(P.roofDeck), { cast: false, receive: true, edge: true, edgeOpacity: 0.32 });
+    setPos(roofDeck, kCx, kTopY + fasciaH - 0.16, kCz);
+    konbini.add(roofDeck);
+    // Roof details (AC chiller blocks, exhaust pipes, hatch, mast)
+    const rUnit1 = mkBox(1.5, 0.72, 1.05, toonMat(0xcac6be), { edge: true, edgeOpacity: 0.48 });
+    setPos(rUnit1, -0.35, kTopY + fasciaH + 0.24, -1.65); konbini.add(rUnit1);
+    const rFanTop = mkCyl(0.36, 0.36, 0.08, 16, toonMat(0x465166));
+    setPos(rFanTop, -0.35, kTopY + fasciaH + 0.62, -1.65); konbini.add(rFanTop);
+    const rUnit2 = mkBox(1.1, 0.58, 0.85, toonMat(0xc2beb7), { edge: true, edgeOpacity: 0.46 });
+    setPos(rUnit2, 1.35, kTopY + fasciaH + 0.18, -1.85); konbini.add(rUnit2);
+    const rHatch = mkBox(0.95, 0.24, 0.95, toonMat(0xa5b1b9), { edge: true, edgeOpacity: 0.46 });
+    setPos(rHatch, 3.65, kTopY + fasciaH + 0.02, -0.45); konbini.add(rHatch);
+    const rVent = mkCyl(0.14, 0.16, 0.75, 10, toonMat(0x959ea9), { hull: 0.015 });
+    setPos(rVent, 3.8, kTopY + fasciaH + 0.30, -2.15); konbini.add(rVent);
+    const rVentCap = mkCyl(0.24, 0.24, 0.08, 10, toonMat(0x6e7888));
+    setPos(rVentCap, 3.8, kTopY + fasciaH + 0.70, -2.15); konbini.add(rVentCap);
+
+    // Striped rain awning / eaves (with gentle animated valance flaps!)
+    const awningGroup = new THREE.Group();
+    const awningSlope = new THREE.Mesh(
+      new THREE.BoxGeometry(kW + 0.1, 0.09, 1.15),
+      toonMat(0xffffff, { map: TEX.awning })
+    );
+    awningSlope.rotation.x = 0.26;
+    awningSlope.castShadow = true;
+    addEdges(awningSlope, 0.44);
+    setPos(awningSlope, kCx, kTopY - 0.36, kZ1 + 0.54);
+    awningGroup.add(awningSlope);
+    const valanceFlaps = [];
+    for (let i = 0; i < 12; i++) {
+      const fw = (kW + 0.06) / 12;
+      const flapCol = [P.saltBlue, P.creamWall, P.mint, P.creamWall, P.peach, P.creamWall][i % 6];
+      const flapPivot = new THREE.Group();
+      setPos(flapPivot, kX0 + 0.02 + fw * (i + 0.5), kTopY - 0.52, kZ1 + 1.09);
+      const flap = mkBox(fw - 0.02, 0.24, 0.03, toonMat(flapCol), { cast: false, edge: true, edgeOpacity: 0.34 });
+      flap.position.y = -0.12;
+      flapPivot.add(flap);
+      awningGroup.add(flapPivot);
+      valanceFlaps.push(flapPivot);
+    }
+    konbini.add(awningGroup);
+
+    // Cute hanging protruding lightbox on the right-front corner
+    const bladeSignGroup = new THREE.Group();
+    const bladeBracket = mkBox(0.55, 0.07, 0.07, slateMat);
+    setPos(bladeBracket, kX1 + 0.25, kTopY - 0.35, kZ1 - 0.25); bladeSignGroup.add(bladeBracket);
+    const bladeMat = toonMat(0xffffff, {
+      map: TEX.lbIce, emissive: 0xa6e5ee, emissiveMap: TEX.lbIce, emissiveIntensity: 0.40,
+    });
+    const bladeBox = mkBox(0.88, 0.42, 0.14, bladeMat, { edge: true, edgeOpacity: 0.42 });
+    setPos(bladeBox, kX1 + 0.62, kTopY - 0.35, kZ1 - 0.25);
+    bladeSignGroup.add(bladeBox);
+    konbini.add(bladeSignGroup);
+
+    // Backroom staff steel door (North exterior wall, visible when rotating behind)
+    const rearDoorFrame = mkBox(0.98, 2.02, 0.14, slateMat, { edge: true, edgeOpacity: 0.4 });
+    setPos(rearDoorFrame, -0.95, STORE_FLOOR_Y + 1.01, kZ0 - 0.02); konbini.add(rearDoorFrame);
+    const rearDoor = mkBox(0.84, 1.92, 0.08, toonMat(0x88a8b2), { edge: true, edgeOpacity: 0.35 });
+    setPos(rearDoor, -0.95, STORE_FLOOR_Y + 1.00, kZ0 - 0.06); konbini.add(rearDoor);
+
+    // ---- Alley Wall Features (Bulletin Board, AC Units + Drip, Wall Sconce, Crates) ----
+    // Bulletin board plastered with summer festival & fireworks posters
+    const boardGroup = new THREE.Group();
+    setPos(boardGroup, kX0 - 0.08, 1.66, 0.55);
+    const boardBack = mkBox(0.10, 1.38, 2.25, toonMat(0x9b724c), { edge: true, edgeOpacity: 0.42 });
+    boardGroup.add(boardBack);
+    const boardInner = mkBox(0.06, 1.22, 2.08, toonMat(0xd9c29f));
+    boardInner.position.x = -0.04; boardGroup.add(boardInner);
+    const boardRoof = mkBox(0.32, 0.08, 2.38, toonMat(P.saltBlue), { edge: true, edgeOpacity: 0.4 });
+    boardRoof.rotation.z = 0.28;
+    setPos(boardRoof, -0.10, 0.74, 0); boardGroup.add(boardRoof);
+    const posterFlaps = [];
+    const posterPlacements = [
+      [0.62, 0.22, 0.52, 0.68, 0.04, 0],
+      [-0.02, 0.16, 0.50, 0.64, -0.05, 1],
+      [-0.64, 0.20, 0.48, 0.62, 0.03, 2],
+      [0.34, -0.30, 0.46, 0.56, -0.04, 3],
+      [-0.36, -0.30, 0.44, 0.52, 0.06, 4],
+    ];
+    posterPlacements.forEach(([pz, py, pw, ph, rz, idx]) => {
+      const pPivot = new THREE.Group();
+      setPos(pPivot, -0.082, py + ph * 0.5, pz);
+      const pm = new THREE.Mesh(
+        new THREE.PlaneGeometry(pw, ph),
+        toonMat(0xffffff, { map: TEX.posters[idx], side: THREE.DoubleSide })
+      );
+      pm.rotation.y = -Math.PI / 2;
+      pm.position.y = -ph * 0.5;
+      pm.rotation.x = rz;
+      pPivot.add(pm);
+      boardGroup.add(pPivot);
+      posterFlaps.push(pPivot);
+    });
+    konbini.add(boardGroup);
+
+    // Outdoor AC Compressor Units (dripping condensation into alley puddle!)
+    const acFanBlades = [];
+    function addAcUnit(x, y, z) {
+      const ac = new THREE.Group();
+      setPos(ac, x, y, z);
+      const body = mkBox(0.46, 0.62, 0.86, toonMat(0xe5e1d8), { edge: true, edgeOpacity: 0.42 });
+      ac.add(body);
+      // Fan grille circle on -X side
+      const grillBg = mkCyl(0.22, 0.22, 0.04, 16, toonMat(0x454e63));
+      grillBg.rotation.z = Math.PI / 2;
+      grillBg.position.set(-0.23, 0, -0.10);
+      ac.add(grillBg);
+      const fanG = new THREE.Group();
+      fanG.position.set(-0.245, 0, -0.10);
+      for (let i = 0; i < 3; i++) {
+        const blade = mkBox(0.02, 0.17, 0.06, toonMat(0x7c869a));
+        blade.rotation.x = (i / 3) * Math.PI * 2;
+        blade.position.set(0, Math.cos(blade.rotation.x) * 0.09, Math.sin(blade.rotation.x) * 0.09);
+        fanG.add(blade);
+      }
+      ac.add(fanG);
+      acFanBlades.push(fanG);
+      // Support brackets
+      [-0.3, 0.3].forEach(dz => {
+        const br = mkBox(0.48, 0.06, 0.06, toonMat(0x7c8392));
+        br.position.set(0.02, -0.34, dz); ac.add(br);
+      });
+      konbini.add(ac);
+    }
+    addAcUnit(-2.26, 0.92, -1.78);
+    addAcUnit(-2.26, 1.78, -1.78);
+    // Copper/PVC condensate pipes
+    const acPipe = mkCyl(0.032, 0.032, 1.9, 8, toonMat(0xded9cf));
+    setPos(acPipe, -2.14, 1.25, -2.35); konbini.add(acPipe);
+    const dripSpout = mkCyl(0.024, 0.022, 0.35, 8, toonMat(0xccd3da));
+    dripSpout.rotation.z = 0.55;
+    setPos(dripSpout, -2.42, 0.62, -1.78); konbini.add(dripSpout);
+    // Animated condensation droplet
+    const dripDrop = new THREE.Mesh(
+      new THREE.SphereGeometry(0.036, 10, 10),
+      new THREE.MeshBasicMaterial({ color: 0xcdf0ff, transparent: true, opacity: 0.88 })
+    );
+    dripDrop.scale.set(0.75, 1.35, 0.75);
+    konbini.add(dripDrop);
+
+    // Alley wall sconce lamp
+    const sconceArm = mkBox(0.28, 0.06, 0.06, slateMat);
+    setPos(sconceArm, kX0 - 0.14, 2.75, 0.55); konbini.add(sconceArm);
+    const sconceShade = mkCyl(0.08, 0.19, 0.14, 12, toonMat(P.mint), { hull: 0.015 });
+    setPos(sconceShade, kX0 - 0.25, 2.66, 0.55); konbini.add(sconceShade);
+    const sconceBulb = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 12), new THREE.MeshBasicMaterial({ color: 0xffe49e }));
+    setPos(sconceBulb, kX0 - 0.25, 2.57, 0.55); konbini.add(sconceBulb);
+    const sconceGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.glowWarm, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.42 }));
+    sconceGlow.scale.set(1.05, 1.05, 1);
+    setPos(sconceGlow, kX0 - 0.25, 2.55, 0.55); konbini.add(sconceGlow);
+
+    // Wooden milk/beverage crates tucked by alley back
+    [[-2.42, -3.15, 0x62a8be], [-2.42, -2.72, 0xe88b76], [-2.42, -3.15, 0xf2c873]].forEach(([cx, cz, cc], i) => {
+      const cr = mkBox(0.42, 0.28, 0.36, toonMat(cc), { edge: true, edgeOpacity: 0.36 });
+      setPos(cr, cx, ALLEY_Y + 0.14 + (i === 2 ? 0.28 : 0), cz);
+      konbini.add(cr);
+    });
+
+    // Hanging glass wind chime (风铃) swaying at the front-left eave corner!
+    const windChimePivot = new THREE.Group();
+    setPos(windChimePivot, -1.96, kTopY - 0.50, kZ1 + 0.92);
+    const wcString = mkCyl(0.008, 0.008, 0.22, 6, toonMat(0xffffff));
+    wcString.position.y = -0.11; windChimePivot.add(wcString);
+    const wcBell = new THREE.Mesh(
+      new THREE.SphereGeometry(0.11, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.68),
+      new THREE.MeshBasicMaterial({ color: 0x9ce2ef, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+    );
+    wcBell.position.y = -0.26;
+    windChimePivot.add(wcBell);
+    const wcTail = mkBox(0.06, 0.28, 0.008, toonMat(P.coral), { cast: false });
+    wcTail.position.y = -0.49;
+    windChimePivot.add(wcTail);
+    konbini.add(windChimePivot);
+
+    // =========================================================================
+    // 11. RICH KONBINI INTERIOR (VISIBLE THROUGH HUGE FRONT & SIDE GLASS!)
+    // =========================================================================
+    const interior = new THREE.Group();
+    konbini.add(interior);
+
+    // Warm cream ceiling slab (blocks sunlight so interior feels cozy & self-lit)
+    const ceiling = mkBox(kW - 0.16, 0.08, kD - 0.16, toonMat(0xfff4da, { emissive: 0xffdf9c, emissiveIntensity: 0.28 }), {
+      cast: false, receive: false,
+    });
+    setPos(ceiling, kCx, kTopY - 0.06, kCz);
+    interior.add(ceiling);
+
+    // Glowing fluorescent ceiling tube strips
+    const tubeMats = [];
+    for (let i = 0; i < 4; i++) {
+      const tm = new THREE.MeshBasicMaterial({ color: 0xfff8e2 });
+      tubeMats.push(tm);
+      const tube = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.06, 0.16), tm);
+      setPos(tube, kCx, kTopY - 0.14, -2.2 + i * 1.45);
+      interior.add(tube);
+    }
+
+    // Back wall storage lockers & staff backroom door (x = -1.65..0.55)
+    const inDoor = mkBox(0.84, 2.02, 0.08, toonMat(0x88aeb6), { edge: true, edgeOpacity: 0.35 });
+    setPos(inDoor, -1.2, STORE_FLOOR_Y + 1.01, kZ0 + 0.26); interior.add(inDoor);
+    const inDoorWin = mkBox(0.28, 0.42, 0.10, toonMat(0xcde2e8));
+    setPos(inDoorWin, -1.2, STORE_FLOOR_Y + 1.48, kZ0 + 0.26); interior.add(inDoorWin);
+
+    const lockers = mkBox(1.12, 1.82, 0.48, toonMat(0xbfd4d9), { edge: true, edgeOpacity: 0.38 });
+    setPos(lockers, -0.05, STORE_FLOOR_Y + 0.91, kZ0 + 0.46); interior.add(lockers);
+    for (let c = 0; c < 3; c++) {
+      for (let r = 0; r < 2; r++) {
+        const door = mkBox(0.32, 0.80, 0.03, toonMat(0xd4e5e8), { edge: true, edgeOpacity: 0.28 });
+        setPos(door, -0.41 + c * 0.36, STORE_FLOOR_Y + 0.46 + r * 0.88, kZ0 + 0.71);
+        interior.add(door);
+      }
+    }
+
+    // Refrigerated Beverage Wall Cabinet (back wall, x = 0.72..5.05)
+    const chillerFrame = mkBox(4.36, 2.28, 0.72, toonMat(0xeef5f6), { edge: true, edgeOpacity: 0.38 });
+    setPos(chillerFrame, 2.88, STORE_FLOOR_Y + 1.14, kZ0 + 0.56);
+    interior.add(chillerFrame);
+    const chillerFace = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.12, 1.88),
+      new THREE.MeshBasicMaterial({ map: TEX.drinkChiller })
+    );
+    setPos(chillerFace, 2.88, STORE_FLOOR_Y + 1.12, kZ0 + 0.93);
+    interior.add(chillerFace);
+    const chillerHeader = mkBox(4.24, 0.24, 0.74, toonMat(P.saltBlue, { emissive: 0x62b9d1, emissiveIntensity: 0.35 }));
+    setPos(chillerHeader, 2.88, STORE_FLOOR_Y + 2.18, kZ0 + 0.56);
+    interior.add(chillerHeader);
+
+    // Bento & Onigiri chilled open-front display case (z = -1.62)
+    const bentoCase = mkBox(2.45, 0.74, 0.78, toonMat(0xfffaf0), { edge: true, edgeOpacity: 0.36 });
+    setPos(bentoCase, 1.55, STORE_FLOOR_Y + 0.37, -1.65); interior.add(bentoCase);
+    const bentoBack = mkBox(2.45, 1.24, 0.24, toonMat(0x7dc8b8), { edge: true, edgeOpacity: 0.36 });
+    setPos(bentoBack, 1.55, STORE_FLOOR_Y + 0.62, -1.98); interior.add(bentoBack);
+    // Tiny bento trays & onigiri triangles!
+    const bentoColors = [0xf28d77, 0xffcc70, 0x8ad18c, 0xf2b5c4, 0x68bad4];
+    for (let i = 0; i < 6; i++) {
+      const tray = mkBox(0.32, 0.08, 0.28, toonMat(0x3a4052), { cast: false });
+      setPos(tray, 0.58 + i * 0.38, STORE_FLOOR_Y + 0.78, -1.52); interior.add(tray);
+      const food = mkBox(0.26, 0.05, 0.22, toonMat(bentoColors[i % bentoColors.length]), { cast: false });
+      setPos(food, 0.58 + i * 0.38, STORE_FLOOR_Y + 0.84, -1.52); interior.add(food);
+    }
+    // Onigiri triangles on upper tier
+    for (let i = 0; i < 7; i++) {
+      const oni = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.14, 3), toonMat(0xfffdf5));
+      setPos(oni, 0.55 + i * 0.33, STORE_FLOOR_Y + 1.06, -1.78);
+      oni.rotation.y = Math.PI * 0.5;
+      interior.add(oni);
+      const nori = mkBox(0.08, 0.09, 0.11, toonMat(0x2a3638), { cast: false });
+      setPos(nori, 0.55 + i * 0.33, STORE_FLOOR_Y + 1.03, -1.75);
+      interior.add(nori);
+    }
+
+    // Center Gondola Snack Shelves (kept low at ~1.35m height so back chiller stays clearly visible!)
+    function addGondola(x, z, len = 1.65) {
+      const g = mkBox(0.56, 1.18, len, toonMat(0xfffaf2), { edge: true, edgeOpacity: 0.35 });
+      setPos(g, x, STORE_FLOOR_Y + 0.59, z);
+      interior.add(g);
+      [-1, 1].forEach(side => {
+        const goods = new THREE.Mesh(
+          new THREE.PlaneGeometry(len - 0.10, 0.96),
+          toonMat(0xffffff, { map: TEX.shelfGoods })
+        );
+        goods.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+        setPos(goods, x + side * 0.29, STORE_FLOOR_Y + 0.62, z);
+        interior.add(goods);
+      });
+      const topBar = mkBox(0.60, 0.06, len + 0.04, toonMat(P.peach));
+      setPos(topBar, x, STORE_FLOOR_Y + 1.19, z);
+      interior.add(topBar);
+    }
+    addGondola(0.45, -0.02, 1.55);
+    addGondola(1.92, -0.02, 1.55);
+
+    // Cold Drink Bar Counter along East window back section
+    const drinkBar = mkBox(0.58, 0.92, 1.75, toonMat(0xfff9f0), { edge: true, edgeOpacity: 0.36 });
+    setPos(drinkBar, 4.78, STORE_FLOOR_Y + 0.46, -0.82); interior.add(drinkBar);
+    const barTop = mkBox(0.64, 0.07, 1.82, toonMat(P.wood));
+    setPos(barTop, 4.78, STORE_FLOOR_Y + 0.94, -0.82); interior.add(barTop);
+    const barDisp = mkBox(0.32, 0.46, 0.58, toonMat(0x88c7d8), { edge: true, edgeOpacity: 0.35 });
+    setPos(barDisp, 4.78, STORE_FLOOR_Y + 1.20, -1.18); interior.add(barDisp);
+    const barCups = mkCyl(0.08, 0.065, 0.26, 10, toonMat(0xffffff));
+    setPos(barCups, 4.76, STORE_FLOOR_Y + 1.10, -0.45); interior.add(barCups);
+
+    // Checkout Counter (facing customers near right-front window!)
+    const counter = mkBox(1.85, 0.88, 0.72, toonMat(0xfff8ec), { edge: true, edgeOpacity: 0.38 });
+    setPos(counter, 3.68, STORE_FLOOR_Y + 0.44, 0.68); interior.add(counter);
+    const counterTop = mkBox(1.94, 0.08, 0.82, toonMat(P.wood));
+    setPos(counterTop, 3.68, STORE_FLOOR_Y + 0.90, 0.68); interior.add(counterTop);
+    const counterStripe = mkBox(1.87, 0.14, 0.74, toonMat(P.saltBlue));
+    setPos(counterStripe, 3.68, STORE_FLOOR_Y + 0.28, 0.68); interior.add(counterStripe);
+
+    // POS Register
+    const posBody = mkBox(0.36, 0.32, 0.30, toonMat(0x4b556b), { edge: true, edgeOpacity: 0.4 });
+    setPos(posBody, 3.68, STORE_FLOOR_Y + 1.10, 0.66); interior.add(posBody);
+    const posScreen = mkBox(0.28, 0.18, 0.04, toonMat(0x9fe4df, { emissive: 0x7fd4ce, emissiveIntensity: 0.5 }));
+    setPos(posScreen, 3.68, STORE_FLOOR_Y + 1.24, 0.79); posScreen.rotation.x = -0.25; interior.add(posScreen);
+
+    // Hot snack warmer glass case
+    const hotCase = mkBox(0.42, 0.34, 0.34, toonMat(0xffe19c, { transparent: true, opacity: 0.62, emissive: 0xffc66e, emissiveIntensity: 0.35 }), { edge: true, edgeOpacity: 0.5 });
+    setPos(hotCase, 4.22, STORE_FLOOR_Y + 1.11, 0.70); interior.add(hotCase);
+
+    // Iced Coffee Machine (sleek brewer + cup tray!)
+    const coffee = mkBox(0.36, 0.50, 0.34, toonMat(0x495367), { edge: true, edgeOpacity: 0.45 });
+    setPos(coffee, 3.04, STORE_FLOOR_Y + 1.19, 0.66); interior.add(coffee);
+    const coffeeFront = mkBox(0.24, 0.22, 0.04, toonMat(0x88c8dc, { emissive: 0x5ab0cc, emissiveIntensity: 0.3 }));
+    setPos(coffeeFront, 3.04, STORE_FLOOR_Y + 1.26, 0.84); interior.add(coffeeFront);
+    const coffeeCup = mkCyl(0.05, 0.038, 0.12, 10, toonMat(0xfffaf0));
+    setPos(coffeeCup, 3.04, STORE_FLOOR_Y + 1.00, 0.84); interior.add(coffeeCup);
+
+    // Slowly spinning mini desk fan beside checkout counter!
+    const miniFanGroup = new THREE.Group();
+    setPos(miniFanGroup, 4.50, STORE_FLOOR_Y + 0.94, 0.66);
+    const fBase = mkCyl(0.09, 0.11, 0.05, 12, toonMat(P.mint)); fBase.position.y = 0.025; miniFanGroup.add(fBase);
+    const fStem = mkCyl(0.02, 0.022, 0.20, 8, toonMat(P.mint)); fStem.position.y = 0.13; miniFanGroup.add(fStem);
+    const fCage = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.015, 8, 20), toonMat(0xffffff));
+    fCage.position.set(0, 0.28, 0.02); miniFanGroup.add(fCage);
+    const deskFanBlades = new THREE.Group();
+    deskFanBlades.position.set(0, 0.28, 0.02);
+    for (let i = 0; i < 4; i++) {
+      const b = mkBox(0.045, 0.105, 0.012, toonMat(P.peach));
+      const a = (i / 4) * Math.PI * 2;
+      b.rotation.z = a;
+      b.position.set(Math.sin(a) * -0.055, Math.cos(a) * 0.055, 0);
+      deskFanBlades.add(b);
+    }
+    miniFanGroup.add(deskFanBlades);
+    miniFanGroup.rotation.y = -0.35;
+    interior.add(miniFanGroup);
+
+    // Low Magazine Rack along front-right glass window
+    const magRack = mkBox(1.88, 0.82, 0.42, toonMat(0xeef1f5), { edge: true, edgeOpacity: 0.38 });
+    setPos(magRack, 3.85, STORE_FLOOR_Y + 0.41, 2.15); interior.add(magRack);
+    const magFace = new THREE.Mesh(new THREE.PlaneGeometry(1.76, 0.66), toonMat(0xffffff, { map: TEX.magazines }));
+    setPos(magFace, 3.85, STORE_FLOOR_Y + 0.45, 2.37); interior.add(magFace);
+
+    // Summer Ice Cream Chest Freezer (left interior zone)
+    const iceChest = mkBox(1.18, 0.72, 0.76, toonMat(0xebf7f9), { edge: true, edgeOpacity: 0.4 });
+    setPos(iceChest, -1.08, STORE_FLOOR_Y + 0.36, -0.78); interior.add(iceChest);
+    const iceBand = mkBox(1.20, 0.16, 0.78, toonMat(P.saltBlue));
+    setPos(iceBand, -1.08, STORE_FLOOR_Y + 0.22, -0.78); interior.add(iceBand);
+    const iceTop = new THREE.Mesh(new THREE.PlaneGeometry(1.06, 0.62), new THREE.MeshBasicMaterial({ map: TEX.iceCream }));
+    iceTop.rotation.x = -Math.PI / 2;
+    setPos(iceTop, -1.08, STORE_FLOOR_Y + 0.73, -0.78); interior.add(iceTop);
+
+    // Summer-Limited Window Display Table (front-left huge window!)
+    // Sparklers/fireworks, green pig mosquito coil, sunscreen, beach bucket/shovel, swim rings!
+    const sumTable = mkBox(1.48, 0.62, 0.86, toonMat(0xfff6e5), { edge: true, edgeOpacity: 0.38 });
+    setPos(sumTable, -0.92, STORE_FLOOR_Y + 0.31, 1.56); interior.add(sumTable);
+    const sumCloth = mkBox(1.54, 0.08, 0.92, toonMat(P.mint));
+    setPos(sumCloth, -0.92, STORE_FLOOR_Y + 0.64, 1.56); interior.add(sumCloth);
+    // Fireworks pack box
+    const fwBox = mkBox(0.32, 0.40, 0.14, toonMat(0xef7b72), { edge: true, edgeOpacity: 0.35 });
+    fwBox.rotation.y = 0.25;
+    setPos(fwBox, -1.35, STORE_FLOOR_Y + 0.88, 1.48); interior.add(fwBox);
+    const fwStar = new THREE.Mesh(new THREE.OctahedronGeometry(0.06), toonMat(0xffe27a));
+    setPos(fwStar, -1.35, STORE_FLOOR_Y + 1.12, 1.48); interior.add(fwStar);
+    // Green pig mosquito coil burner (蚊取り豚!)
+    const pigBody = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), toonMat(0x74be86));
+    pigBody.scale.set(1.0, 0.86, 1.18);
+    setPos(pigBody, -0.92, STORE_FLOOR_Y + 0.79, 1.62); interior.add(pigBody);
+    const pigSnout = mkCyl(0.055, 0.06, 0.06, 10, toonMat(0x5da46f));
+    pigSnout.rotation.x = Math.PI / 2;
+    setPos(pigSnout, -0.92, STORE_FLOOR_Y + 0.77, 1.79); interior.add(pigSnout);
+    // Sunscreen bottles
+    [0xfff5dc, 0xffd278].forEach((c, i) => {
+      const bt = mkCyl(0.045, 0.055, 0.22, 10, toonMat(c));
+      setPos(bt, -0.60 + i * 0.14, STORE_FLOOR_Y + 0.79, 1.72); interior.add(bt);
+    });
+    // Beach toy bucket & shovel
+    const bucket = mkCyl(0.13, 0.10, 0.22, 12, toonMat(0xffd268), { hull: 0.01 });
+    setPos(bucket, -0.45, STORE_FLOOR_Y + 0.79, 1.38); interior.add(bucket);
+    const shovel = mkBox(0.04, 0.26, 0.02, toonMat(P.coral));
+    shovel.rotation.z = -0.32;
+    setPos(shovel, -0.40, STORE_FLOOR_Y + 0.90, 1.38); interior.add(shovel);
+    // Pastel swim rings leaning beside/on table
+    const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.068, 10, 20), toonMat(P.coral));
+    ring1.rotation.set(-0.28, 0.35, 0);
+    setPos(ring1, -1.55, STORE_FLOOR_Y + 0.28, 1.75); interior.add(ring1);
+    const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.20, 0.062, 10, 20), toonMat(P.saltBlue));
+    ring2.rotation.set(-0.22, -0.15, 0);
+    setPos(ring2, -1.35, STORE_FLOOR_Y + 0.26, 1.92); interior.add(ring2);
+
+    // Interior hanging promotional lightboxes
+    [
+      [-0.85, 2.74, 1.35, TEX.lbSummer],
+      [1.35, 2.74, -0.95, TEX.lbDrink],
+      [3.55, 2.74, 0.55, TEX.lbIce],
+    ].forEach(([lx, ly, lz, ltex]) => {
+      const lb = mkBox(1.22, 0.44, 0.08, toonMat(0xffffff, { map: ltex, emissive: 0xffe6c2, emissiveMap: ltex, emissiveIntensity: 0.45 }), {
+        cast: false, edge: true, edgeOpacity: 0.32,
+      });
+      setPos(lb, lx, ly, lz); interior.add(lb);
+      [-0.44, 0.44].forEach(dx => {
+        const wire = mkCyl(0.01, 0.01, 0.45, 6, slateMat, { cast: false });
+        setPos(wire, lx + dx, ly + 0.42, lz); interior.add(wire);
+      });
+    });
+
+    // Animated sinking cold mist puffs around beverage chiller & ice cream freezer
+    const mistPuffs = [];
+    for (let i = 0; i < 16; i++) {
+      const isChest = i >= 10;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: TEX.mist, transparent: true, opacity: 0.22, depthWrite: false,
+      }));
+      const baseX = isChest ? randRange(-1.55, -0.62) : randRange(0.95, 4.75);
+      const baseY = isChest ? STORE_FLOOR_Y + 0.85 : STORE_FLOOR_Y + randRange(0.85, 1.85);
+      const baseZ = isChest ? randRange(-1.05, -0.45) : kZ0 + 1.06;
+      setPos(sp, baseX, baseY, baseZ);
+      sp.scale.set(0.55, 0.38, 1);
+      interior.add(sp);
+      mistPuffs.push({ sp, baseX, baseY, baseZ, phase: rand(), speed: randRange(0.14, 0.24), isChest });
+    }
+
+    // =========================================================================
+    // 12. EXTERIOR STORE PROPS (VENDING MACHINES, BIKE, SURFBOARD, TRASH, FLIP-FLOPS)
+    // =========================================================================
+    // Entrance doormat & casually left pair of beach flip-flops (no people!)
+    const doormat = mkBox(1.58, 0.024, 0.78, toonMat(0xffffff, { map: TEX.doormat }), { cast: false, receive: true });
+    setPos(doormat, doorCenterX, SIDEWALK_Y + 0.012, kZ1 + 0.46);
+    diorama.add(doormat);
+
+    function addFlipFlop(x, z, rotY) {
+      const ff = new THREE.Group();
+      const sole = mkBox(0.13, 0.028, 0.28, toonMat(P.coral), { edge: true, edgeOpacity: 0.35 });
+      sole.position.y = 0.014; ff.add(sole);
+      const strapL = mkBox(0.026, 0.032, 0.14, toonMat(0xfff9ee));
+      strapL.position.set(-0.028, 0.032, 0.02); strapL.rotation.y = 0.38; ff.add(strapL);
+      const strapR = mkBox(0.026, 0.032, 0.14, toonMat(0xfff9ee));
+      strapR.position.set(0.028, 0.032, 0.02); strapR.rotation.y = -0.38; ff.add(strapR);
+      ff.rotation.y = rotY;
+      setPos(ff, x, SIDEWALK_Y, z);
+      diorama.add(ff);
+    }
+    addFlipFlop(2.28, 3.04, 0.28);
+    addFlipFlop(2.50, 3.16, -0.45);
+
+    // Leaning surfboard with wet sheen right beside doorway pillar!
+    function makeSurfboard(tex, len = 1.92) {
+      const s = new THREE.Mesh(
+        new THREE.BoxGeometry(0.46, len, 0.055),
+        new THREE.MeshToonMaterial({ map: tex, gradientMap: grad3 })
+      );
+      s.scale.set(1, 1, 1);
+      // Shape nose & tail subtly via cylinder caps
+      const nose = mkCyl(0.06, 0.23, 0.28, 12, toonMat(0xffffff, { map: tex }));
+      nose.scale.set(1, 1, 0.12); nose.position.y = len * 0.5 + 0.12;
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(
+        new THREE.SphereGeometry(0.26, 16, 20),
+        new THREE.MeshStandardMaterial({ map: tex, roughness: 0.16, metalness: 0.08 }) // wet sheen!
+      );
+      body.scale.set(0.92, len * 1.92, 0.14);
+      body.castShadow = true;
+      addHull(body, 0.012);
+      g.add(body);
+      // Little back fin
+      const fin = mkBox(0.02, 0.16, 0.14, toonMat(P.saltBlue));
+      fin.position.set(0, -len * 0.34, -0.09);
+      g.add(fin);
+      return g;
+    }
+    const leaningBoard = makeSurfboard(TEX.surf1, 1.85);
+    setPos(leaningBoard, -0.08, SIDEWALK_Y + 0.94, kZ1 + 0.22);
+    leaningBoard.rotation.set(-0.22, 0.15, 0.08);
+    diorama.add(leaningBoard);
+
+    // Wooden surfboard rack on left side of front apron + second pastel surfboard
+    const rack = new THREE.Group();
+    setPos(rack, -1.55, SIDEWALK_Y, 3.68);
+    [-0.36, 0.36].forEach(dx => {
+      const post = mkBox(0.08, 1.05, 0.08, toonMat(P.wood), { edge: true, edgeOpacity: 0.35 });
+      setPos(post, dx, 0.525, 0); rack.add(post);
+      const foot = mkBox(0.09, 0.07, 0.56, toonMat(P.woodDark), { edge: true, edgeOpacity: 0.35 });
+      setPos(foot, dx, 0.035, 0.08); rack.add(foot);
+      const arm = mkBox(0.07, 0.06, 0.42, toonMat(P.wood));
+      setPos(arm, dx, 0.62, 0.14); rack.add(arm);
+    });
+    const rackBar = mkBox(0.84, 0.06, 0.06, toonMat(P.woodDark));
+    setPos(rackBar, 0, 0.25, -0.02); rack.add(rackBar);
+    const rackBoard = makeSurfboard(TEX.surf2, 1.62);
+    rackBoard.rotation.set(-0.18, 0.04, 0.0);
+    setPos(rackBoard, 0.02, 0.86, 0.12);
+    rack.add(rackBoard);
+    diorama.add(rack);
+
+    // Two glowing pastel retro Vending Machines tucked against East back corner!
+    function addVendingMachine(x, z, rotY, frontTex, bodyColor) {
+      const vm = new THREE.Group();
+      setPos(vm, x, SIDEWALK_Y, z);
+      vm.rotation.y = rotY;
+      const body = mkBox(0.76, 1.72, 0.58, toonMat(bodyColor), { edge: true, edgeOpacity: 0.44 });
+      body.position.y = 0.86; vm.add(body);
+      const front = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.70, 1.62),
+        toonMat(0xffffff, {
+          map: frontTex, emissive: 0xdff5ff, emissiveMap: frontTex, emissiveIntensity: 0.42,
+        })
+      );
+      setPos(front, 0, 0.86, 0.296); vm.add(front);
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: TEX.glowCool, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.35,
+      }));
+      glow.scale.set(1.5, 1.5, 1); setPos(glow, 0, 1.15, 0.55); vm.add(glow);
+      diorama.add(vm);
+    }
+    addVendingMachine(5.76, -3.22, Math.PI / 2, TEX.vendMint, P.mintSoft);
+    addVendingMachine(5.76, -2.36, Math.PI / 2, TEX.vendCoral, 0xfff5e4);
+
+    // Sorted Recycling Trash Bins (front right edge near pillar, low so window stays wide open!)
+    const binColors = [P.saltBlue, P.mint, P.peach];
+    for (let i = 0; i < 3; i++) {
+      const bx = 3.20 + i * 0.44;
+      const bin = mkBox(0.38, 0.72, 0.36, toonMat(0xf5f0e6), { edge: true, edgeOpacity: 0.4 });
+      setPos(bin, bx, SIDEWALK_Y + 0.36, 3.05); diorama.add(bin);
+      const lid = mkBox(0.40, 0.14, 0.38, toonMat(binColors[i]), { edge: true, edgeOpacity: 0.4 });
+      setPos(lid, bx, SIDEWALK_Y + 0.76, 3.05); diorama.add(lid);
+      const hole = mkCyl(0.08, 0.08, 0.04, 10, toonMat(0x2f364a));
+      hole.rotation.x = Math.PI / 2;
+      setPos(hole, bx, SIDEWALK_Y + 0.58, 3.24); diorama.add(hole);
+    }
+
+    // Mint Bicycle with Woven Rattan Basket parked on front-left sidewalk edge!
+    function addBicycle(x, z, rotY) {
+      const b = new THREE.Group();
+      setPos(b, x, SIDEWALK_Y, z);
+      b.rotation.y = rotY;
+      b.rotation.z = -0.06; // leaning gently on kickstand
+      const wheelMat = toonMat(0x3a4052);
+      const rimMat = toonMat(0xdce2e8);
+      [-0.48, 0.48].forEach(dx => {
+        const w = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.036, 8, 22), wheelMat);
+        w.position.set(dx, 0.33, 0); b.add(w);
+        const r = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.015, 6, 18), rimMat);
+        r.position.set(dx, 0.33, 0); b.add(r);
+        const hub = mkCyl(0.03, 0.03, 0.08, 8, rimMat);
+        hub.rotation.x = Math.PI / 2; hub.position.set(dx, 0.33, 0); b.add(hub);
+      });
+      const frameMat = toonMat(P.mint);
+      const tube = (p1, p2, rad = 0.022) => {
+        const v1 = new THREE.Vector3(...p1), v2 = new THREE.Vector3(...p2);
+        const d = v1.distanceTo(v2);
+        const m = mkCyl(rad, rad, d, 8, frameMat);
+        m.position.copy(v1).add(v2).multiplyScalar(0.5);
+        m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v2.clone().sub(v1).normalize());
+        b.add(m);
+      };
+      tube([-0.48, 0.33, 0], [-0.08, 0.33, 0]);
+      tube([-0.48, 0.33, 0], [-0.18, 0.72, 0]);
+      tube([-0.08, 0.33, 0], [-0.18, 0.72, 0]);
+      tube([-0.08, 0.33, 0], [0.34, 0.74, 0]);
+      tube([-0.18, 0.64, 0], [0.34, 0.70, 0]);
+      tube([0.48, 0.33, 0], [0.30, 0.88, 0]);
+      // Saddle
+      const seat = mkBox(0.24, 0.06, 0.14, toonMat(0x9b6640), { edge: true, edgeOpacity: 0.35 });
+      setPos(seat, -0.20, 0.84, 0); b.add(seat);
+      // Handlebars
+      const bar = mkCyl(0.018, 0.018, 0.44, 8, rimMat);
+      bar.rotation.x = Math.PI / 2; setPos(bar, 0.30, 0.90, 0); b.add(bar);
+      // Woven rattan basket in front with a pastel rolled beach towel!
+      const basket = mkBox(0.24, 0.22, 0.30, toonMat(0xc99660), { edge: true, edgeOpacity: 0.4 });
+      setPos(basket, 0.47, 0.78, 0); b.add(basket);
+      const towel = mkCyl(0.06, 0.06, 0.22, 10, toonMat(P.peach));
+      towel.rotation.z = Math.PI / 2; setPos(towel, 0.47, 0.89, 0.03); b.add(towel);
+      // Kickstand
+      tube([-0.15, 0.30, -0.05], [-0.22, 0.02, -0.18], 0.012);
+      diorama.add(b);
+    }
+    addBicycle(-0.82, 4.00, 0.10);
+
+    // Cute Open Pastel Striped Beach Umbrella outside the store side pocket (overlooking alley!)
+    const openUmb = new THREE.Group();
+    setPos(openUmb, -2.55, ALLEY_Y, 3.55);
+    const umbBase = mkCyl(0.26, 0.30, 0.10, 12, concreteDarkMat, { hull: 0.012 });
+    umbBase.position.y = 0.05; openUmb.add(umbBase);
+    const umbPole = mkCyl(0.032, 0.032, 2.15, 8, toonMat(0xfff8ec));
+    umbPole.position.y = 1.12; openUmb.add(umbPole);
+    const umbCanopy = new THREE.Mesh(
+      new THREE.ConeGeometry(1.18, 0.46, 12, 1, true),
+      toonMat(0xffffff, { map: TEX.umbOpen, side: THREE.DoubleSide })
+    );
+    umbCanopy.position.y = 2.08;
+    umbCanopy.rotation.z = 0.08;
+    umbCanopy.castShadow = true;
+    addHull(umbCanopy, 0.016);
+    openUmb.add(umbCanopy);
+    diorama.add(openUmb);
+    // Tiny wood stool beside open umbrella
+    const stool = mkCyl(0.20, 0.22, 0.42, 10, toonMat(P.wood), { hull: 0.014 });
+    setPos(stool, -2.18, ALLEY_Y + 0.21, 3.30); diorama.add(stool);
+
+    // =========================================================================
+    // 13. LIGHT-BLUE KEI MINI-TRUCK (浅蓝色小货车 — PARKED IN STALL!)
+    // =========================================================================
+    const truck = new THREE.Group();
+    setPos(truck, 7.26, ROAD_Y, -0.78);
+    truck.rotation.y = Math.PI; // Facing South road ready to leave!
+    const tBlue = toonMat(P.truckBlue, { grad: grad3 });
+    const tTrim = toonMat(P.truckTrim);
+    // Wheels (4 chunky anime-proportioned kei wheels)
+    [[-0.64, -1.04], [0.64, -1.04], [-0.64, 0.92], [0.64, 0.92]].forEach(([wx, wz]) => {
+      const tire = mkCyl(0.29, 0.29, 0.18, 16, toonMat(0x31384a), { hull: 0.014 });
+      tire.rotation.z = Math.PI / 2; setPos(tire, wx, 0.29, wz); truck.add(tire);
+      const hub = mkCyl(0.16, 0.16, 0.20, 12, tTrim);
+      hub.rotation.z = Math.PI / 2; setPos(hub, wx, 0.29, wz); truck.add(hub);
+    });
+    // Chassis bed & cargo side walls
+    const bed = mkBox(1.38, 0.22, 3.16, toonMat(0x465066), { edge: true, edgeOpacity: 0.35 });
+    setPos(bed, 0, 0.44, -0.05); truck.add(bed);
+    const cargoFloor = mkBox(1.36, 0.08, 1.92, toonMat(P.truckBlueDark), { edge: true, edgeOpacity: 0.3 });
+    setPos(cargoFloor, 0, 0.58, -0.66); truck.add(cargoFloor);
+    // Side walls of truck bed
+    const cgL = mkBox(0.08, 0.38, 1.92, tBlue, { edge: true, edgeOpacity: 0.4 }); setPos(cgL, -0.66, 0.77, -0.66); truck.add(cgL);
+    const cgR = mkBox(0.08, 0.38, 1.92, tBlue, { edge: true, edgeOpacity: 0.4 }); setPos(cgR, 0.66, 0.77, -0.66); truck.add(cgR);
+    const cgBack = mkBox(1.40, 0.38, 0.08, tBlue, { edge: true, edgeOpacity: 0.4 }); setPos(cgBack, 0, 0.77, -1.60); truck.add(cgBack);
+    // Cool cargo storytelling props (ice cooler box & crate in back!)
+    const cooler = mkBox(0.68, 0.42, 0.46, toonMat(P.saltBlue), { edge: true, edgeOpacity: 0.35 });
+    setPos(cooler, -0.22, 0.82, -0.45); truck.add(cooler);
+    const coolerLid = mkBox(0.70, 0.09, 0.48, toonMat(0xfffaf0));
+    setPos(coolerLid, -0.22, 1.05, -0.45); truck.add(coolerLid);
+    const crate = mkBox(0.46, 0.34, 0.52, toonMat(P.wood), { edge: true, edgeOpacity: 0.35 });
+    setPos(crate, 0.34, 0.78, -0.95); truck.add(crate);
+
+    // Kei truck cab (cute upright retro anime silhouette!)
+    const cabLow = mkBox(1.38, 0.66, 1.24, tBlue, { edge: true, edgeOpacity: 0.46 });
+    setPos(cabLow, 0, 0.86, 0.90); truck.add(cabLow);
+    const cabUpper = mkBox(1.32, 0.62, 1.04, tBlue, { edge: true, edgeOpacity: 0.44 });
+    setPos(cabUpper, 0, 1.48, 0.82); truck.add(cabUpper);
+    const cabRoof = mkBox(1.38, 0.09, 1.12, tTrim, { edge: true, edgeOpacity: 0.4 });
+    setPos(cabRoof, 0, 1.80, 0.82); truck.add(cabRoof);
+    // Windshield & side windows
+    const winMat = toonMat(0x98bdd6, { transparent: true, opacity: 0.78 });
+    const windshield = new THREE.Mesh(new THREE.PlaneGeometry(1.16, 0.48), winMat);
+    setPos(windshield, 0, 1.48, 1.35); truck.add(windshield);
+    [-0.67, 0.67].forEach(wx => {
+      const sw = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.44), winMat);
+      sw.rotation.y = wx > 0 ? Math.PI / 2 : -Math.PI / 2;
+      setPos(sw, wx, 1.48, 0.82); truck.add(sw);
+    });
+    // Round retro headlights (softly glowing warm amber!)
+    [-0.46, 0.46].forEach(hx => {
+      const hl = mkCyl(0.11, 0.11, 0.06, 12, toonMat(0xfff0be, { emissive: 0xffdc92, emissiveIntensity: 0.85 }));
+      hl.rotation.x = Math.PI / 2; setPos(hl, hx, 0.84, 1.53); truck.add(hl);
+    });
+    // Front bumper
+    const fBumper = mkBox(1.44, 0.15, 0.14, tTrim, { edge: true, edgeOpacity: 0.4 });
+    setPos(fBumper, 0, 0.56, 1.54); truck.add(fBumper);
+    // Rear tail lights
+    [-0.50, 0.50].forEach(tx => {
+      const tl = mkBox(0.20, 0.10, 0.05, toonMat(0xeb7065, { emissive: 0xe6655c, emissiveIntensity: 0.6 }));
+      setPos(tl, tx, 0.46, -1.64); truck.add(tl);
+    });
+    // Side mirrors
+    [-0.78, 0.78].forEach(mx => {
+      const mr = mkBox(0.08, 0.16, 0.08, tTrim);
+      setPos(mr, mx, 1.38, 1.24); truck.add(mr);
+    });
+    diorama.add(truck);
+
+    // =========================================================================
+    // 14. STREET CORNER INFRASTRUCTURE (LAMPS, POLES, WIRES, SIGNAL, GUARDRAILS, SIGNS)
+    // =========================================================================
+    // Curved Japanese Streetlamps
+    function addStreetlamp(x, z, armAngleY) {
+      const lp = new THREE.Group();
+      setPos(lp, x, SIDEWALK_Y, z);
+      lp.rotation.y = armAngleY;
+      const pole = mkCyl(0.055, 0.085, 4.9, 10, toonMat(0x8a95a8), { hull: 0.015 });
+      pole.position.y = 2.45; lp.add(pole);
+      const base = mkCyl(0.12, 0.16, 0.45, 10, toonMat(0x717d92), { hull: 0.015 });
+      base.position.y = 0.22; lp.add(base);
+      const arm = mkCyl(0.042, 0.052, 1.15, 8, toonMat(0x8a95a8));
+      arm.rotation.z = Math.PI / 2 - 0.18; setPos(arm, 0.52, 4.92, 0); lp.add(arm);
+      const hood = mkBox(0.46, 0.14, 0.26, toonMat(0x6d798f), { edge: true, edgeOpacity: 0.4 });
+      setPos(hood, 1.05, 4.98, 0); lp.add(hood);
+      const bulb = mkBox(0.32, 0.08, 0.18, new THREE.MeshBasicMaterial({ color: 0xffe4a6 }));
+      setPos(bulb, 1.05, 4.89, 0); lp.add(bulb);
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: TEX.glowWarm, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.44,
+      }));
+      halo.scale.set(1.85, 1.85, 1); setPos(halo, 1.05, 4.78, 0); lp.add(halo);
+      diorama.add(lp);
+    }
+    addStreetlamp(5.68, 4.65, -Math.PI / 2); // overhangs corner crosswalk
+    addStreetlamp(-5.0, 4.55, -Math.PI / 2); // lights alley & stair entrance
+
+    // Utility Poles & Crisscrossed Swaying Overhead Wires (iconic anime dusk silhouette!)
+    const poleMat = toonMat(P.poleConcrete);
+    const poleTops = [];
+    function addUtilityPole(x, z, h = 6.9) {
+      const p = new THREE.Group();
+      setPos(p, x, SIDEWALK_Y, z);
+      const mast = mkCyl(0.095, 0.135, h, 10, poleMat, { hull: 0.018 });
+      mast.position.y = h * 0.5; p.add(mast);
+      // Crossarms & insulators
+      [h - 0.45, h - 1.15].forEach(cy => {
+        const arm = mkBox(1.55, 0.085, 0.095, toonMat(0x7c879b), { edge: true, edgeOpacity: 0.38 });
+        setPos(arm, 0, cy, 0); p.add(arm);
+        [-0.58, 0, 0.58].forEach(ix => {
+          const ins = mkCyl(0.036, 0.04, 0.11, 8, toonMat(0xf6f1e6));
+          setPos(ins, ix, cy + 0.08, 0); p.add(ins);
+        });
+      });
+      // Cute grey pole transformer cylinder
+      const trans = mkCyl(0.20, 0.20, 0.58, 12, toonMat(0x8893a6), { hull: 0.014 });
+      setPos(trans, 0.24, h - 1.95, 0.12); p.add(trans);
+      diorama.add(p);
+      poleTops.push(new THREE.Vector3(x, SIDEWALK_Y + h - 0.38, z));
+      return p;
+    }
+    addUtilityPole(-4.35, 4.65, 7.1);
+    addUtilityPole(-4.35, -4.55, 6.85);
+    addUtilityPole(8.35, -4.65, 7.0);
+
+    const swayWires = [];
+    const wireMat = new THREE.LineBasicMaterial({ color: 0x353b52, transparent: true, opacity: 0.82 });
+    function addWire(a, b, sag = 0.45, off = new THREE.Vector3(0, 0, 0)) {
+      const p0 = a.clone().add(off), p1 = b.clone().add(off);
+      const pts = [];
+      const N = 16;
+      for (let i = 0; i <= N; i++) {
+        const t = i / N;
+        const p = p0.clone().lerp(p1, t);
+        p.y -= Math.sin(t * Math.PI) * sag;
+        pts.push(p);
+      }
+      const g = new THREE.BufferGeometry().setFromPoints(pts);
+      const line = new THREE.Line(g, wireMat);
+      diorama.add(line);
+      swayWires.push({ line, basePts: pts, sag, phase: rand() * 6.28 });
+    }
+    // Alley parallel wires (Pole 0 -> Pole 1)
+    [-0.55, 0, 0.55].forEach(ox => addWire(poleTops[0], poleTops[1], 0.52, new THREE.Vector3(ox, 0, 0)));
+    // Back wires behind store (Pole 1 -> Pole 2)
+    [-0.3, 0.3].forEach(oz => addWire(poleTops[1], poleTops[2], 0.62, new THREE.Vector3(0, -0.68, oz)));
+    // Service drop wire from front pole to konbini roof bracket
+    addWire(poleTops[0], new THREE.Vector3(-1.85, 4.45, 2.35), 0.38, new THREE.Vector3(0.4, -0.7, 0));
+    addWire(poleTops[2], new THREE.Vector3(5.2, 4.45, -2.5), 0.34, new THREE.Vector3(-0.35, -0.7, 0));
+
+    // Distant Traffic Signal at corner island (gently cycles green -> amber -> red!)
+    const sigGroup = new THREE.Group();
+    setPos(sigGroup, 11.75, SIDEWALK_Y, 4.92);
+    const sigPole = mkCyl(0.065, 0.08, 4.05, 10, toonMat(0x7c879b), { hull: 0.015 });
+    sigPole.position.y = 2.025; sigGroup.add(sigPole);
+    const sigArm = mkCyl(0.045, 0.055, 1.45, 8, toonMat(0x7c879b));
+    sigArm.rotation.z = Math.PI / 2; setPos(sigArm, -0.72, 3.65, 0); sigGroup.add(sigArm);
+    const sigBox = mkBox(0.95, 0.32, 0.24, toonMat(0x4b556b), { edge: true, edgeOpacity: 0.48 });
+    setPos(sigBox, -1.15, 3.65, 0); sigGroup.add(sigBox);
+    const sigMats = [0x6de0b8, 0xffd272, 0xf27d78].map(c => new THREE.MeshBasicMaterial({ color: c }));
+    const sigLights = [-0.28, 0, 0.28].map((ox, i) => {
+      const m = new THREE.Mesh(new THREE.CircleGeometry(0.10, 12), sigMats[i]);
+      setPos(m, -1.15 + ox, 3.65, 0.125);
+      sigGroup.add(m);
+      return m;
+    });
+    diorama.add(sigGroup);
+
+    // Corner Curved Japanese Guardrails (街角护栏)
+    function addGuardrail(x1, z1, x2, z2, y = SIDEWALK_Y) {
+      const g = new THREE.Group();
+      const len = Math.hypot(x2 - x1, z2 - z1);
+      const ang = -Math.atan2(z2 - z1, x2 - x1);
+      const railMat = toonMat(0xf4f0e8);
+      const top = mkBox(len, 0.065, 0.065, railMat, { edge: true, edgeOpacity: 0.36 });
+      top.position.y = 0.72; g.add(top);
+      const mid = mkBox(len, 0.055, 0.055, railMat, { edge: true, edgeOpacity: 0.32 });
+      mid.position.y = 0.42; g.add(mid);
+      const cnt = Math.max(2, Math.round(len / 1.1) + 1);
+      for (let i = 0; i < cnt; i++) {
+        const px = -len * 0.5 + (len * i) / (cnt - 1);
+        const post = mkCyl(0.032, 0.032, 0.74, 8, railMat);
+        post.position.set(px, 0.37, 0); g.add(post);
+      }
+      g.rotation.y = ang;
+      setPos(g, (x1 + x2) * 0.5, y, (z1 + z2) * 0.5);
+      diorama.add(g);
+    }
+    addGuardrail(4.15, 4.88, 5.88, 4.88);
+    addGuardrail(-4.0, 10.0, 1.0, 10.0);
+    // Coastal seawall safety rails overlooking ocean
+    addGuardrail(-11.7, 4.16, -7.6, 4.16, 0.54);
+    addGuardrail(0.0, -5.06, 11.6, -5.06, 0.58);
+
+    // Stylized Road Signs (metallic backplates so rear view never shows mirrored text!)
+    function addRoadSign(x, z, tex, shape = 'circle', rotY = 0) {
+      const sg = new THREE.Group();
+      setPos(sg, x, SIDEWALK_Y, z);
+      sg.rotation.y = rotY;
+      const p = mkCyl(0.035, 0.038, 2.75, 8, toonMat(0x8893a6));
+      p.position.y = 1.375; sg.add(p);
+      let geo, backGeo;
+      if (shape === 'circle') {
+        geo = new THREE.CircleGeometry(0.32, 20);
+        backGeo = new THREE.CircleGeometry(0.32, 20);
+      } else if (shape === 'rect') {
+        geo = new THREE.PlaneGeometry(0.84, 0.44);
+        backGeo = new THREE.PlaneGeometry(0.84, 0.44);
+      } else {
+        geo = new THREE.PlaneGeometry(0.60, 0.60);
+        backGeo = new THREE.PlaneGeometry(0.60, 0.60);
+      }
+      const face = new THREE.Mesh(geo, toonMat(0xffffff, { map: tex, transparent: true }));
+      setPos(face, 0, 2.52, 0.048); sg.add(face);
+      const back = new THREE.Mesh(backGeo, toonMat(0x8a93a3));
+      back.rotation.y = Math.PI;
+      setPos(back, 0, 2.52, 0.036); sg.add(back);
+      diorama.add(sg);
+    }
+    addRoadSign(4.55, 4.65, TEX.signCross, 'square', 0);
+    addRoadSign(-3.8, 10.18, TEX.signSpeed, 'circle', 0);
+    addRoadSign(-5.6, 4.68, TEX.signSea, 'rect', 0.12);
+    addRoadSign(8.42, 3.8, TEX.signStop, 'square', Math.PI / 2);
+
+    // =========================================================================
+    // 15. BEACH, WOODEN STAIRS, BREAKWATER, TETRAPODS, LIGHTHOUSE, PROPS
+    // =========================================================================
+    // Small wooden staircase 1: coastal sidewalk down onto dry sand (x = -6.6)
+    function addWoodenStairs(x, zTop, zBot, yTop, yBot, steps = 5) {
+      const sg = new THREE.Group();
+      const dz = zBot - zTop, dy = yBot - yTop;
+      for (let i = 0; i < steps; i++) {
+        const t = i / (steps - 1);
+        const tread = mkBox(1.45, 0.08, Math.abs(dz) / steps + 0.06, toonMat(P.wood), { edge: true, edgeOpacity: 0.35 });
+        setPos(tread, x, yTop + dy * t - 0.04, zTop + dz * t);
+        sg.add(tread);
+      }
+      // Side stringers & handrail posts
+      [-0.76, 0.76].forEach(ox => {
+        const postTop = mkBox(0.08, 0.72, 0.08, toonMat(P.woodDark), { edge: true, edgeOpacity: 0.35 });
+        setPos(postTop, x + ox, yTop + 0.34, zTop); sg.add(postTop);
+        const postBot = mkBox(0.08, 0.72, 0.08, toonMat(P.woodDark), { edge: true, edgeOpacity: 0.35 });
+        setPos(postBot, x + ox, yBot + 0.34, zBot); sg.add(postBot);
+        const len = Math.hypot(dz, dy);
+        const rail = mkBox(0.06, 0.06, len, toonMat(P.woodDark));
+        setPos(rail, x + ox, (yTop + yBot) * 0.5 + 0.65, (zTop + zBot) * 0.5);
+        rail.rotation.x = Math.atan2(-dy, dz);
+        sg.add(rail);
+      });
+      diorama.add(sg);
+    }
+    addWoodenStairs(-6.6, 4.18, 2.85, SIDEWALK_Y + 0.02, -0.02, 5);
+    addWoodenStairs(-3.45, -4.40, -5.85, ALLEY_Y + 0.02, -0.06, 5);
+
+    // Closed/folded beach umbrella resting horizontally on the sand beside a beach towel!
+    const foldedUmb = new THREE.Group();
+    const fPole = mkCyl(0.026, 0.024, 2.05, 8, toonMat(0xefe6d5));
+    fPole.rotation.z = Math.PI / 2; foldedUmb.add(fPole);
+    const fCloth = mkCyl(0.05, 0.16, 1.38, 12, toonMat(0xffffff, { map: TEX.umbClosed }), { hull: 0.012 });
+    fCloth.rotation.z = Math.PI / 2; fCloth.position.x = -0.18; foldedUmb.add(fCloth);
+    setPos(foldedUmb, -6.08, beachHeight(-6.08, 1.15) + 0.09, 1.15);
+    foldedUmb.rotation.set(0.02, 0.42, 0.04);
+    diorama.add(foldedUmb);
+    // Towel trace left on sand
+    const sandTowel = mkBox(0.75, 0.022, 1.28, toonMat(P.peach), { cast: false, receive: true });
+    setPos(sandTowel, -6.68, beachHeight(-6.68, 1.72) + 0.016, 1.72);
+    sandTowel.rotation.y = 0.25;
+    diorama.add(sandTowel);
+
+    // Lifebuoys (救生圈)
+    function addLifebuoy(x, y, z, rx, ry, rz) {
+      const g = new THREE.Group();
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.088, 10, 22), toonMat(0xf7efe0));
+      addHull(ring, 0.012); g.add(ring);
+      for (let i = 0; i < 4; i++) {
+        const seg = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.092, 8, 8, 0.42), toonMat(P.lhCoral));
+        seg.rotation.z = (i * Math.PI) / 2 - 0.21;
+        g.add(seg);
+      }
+      g.rotation.set(rx, ry, rz);
+      setPos(g, x, y, z);
+      diorama.add(g);
+    }
+    addLifebuoy(7.6, 0.94, -4.92, 0, 0, 0); // mounted on back seawall railing!
+    addLifebuoy(-5.55, beachHeight(-5.55, 2.35) + 0.08, 2.35, -Math.PI / 2 + 0.06, 0, 0.2);
+
+    // Shells & translucent pastel sea glass scattered on dry & wet sand!
+    const shellColors = [0xf7ede0, 0xe8b5b0, 0xe8cfa8];
+    const glassColors = [0x6fd4c0, 0x82d2e8, 0xebb972, 0x92dcc4];
+    for (let i = 0; i < 22; i++) {
+      const sx = randRange(-7.6, -5.0);
+      const sz = randRange(-5.2, 3.3);
+      const sy = beachHeight(sx, sz);
+      if (sy < SEA_Y - 0.08) continue;
+      if (i < 11) {
+        const sh = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 6), toonMat(shellColors[i % 3]));
+        sh.scale.set(1.2, 0.45, 1.0);
+        setPos(sh, sx, sy + 0.025, sz); sh.rotation.y = rand() * Math.PI;
+        diorama.add(sh);
+      } else {
+        const sg = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.05 + rand() * 0.03),
+          new THREE.MeshBasicMaterial({ color: glassColors[i % 4], transparent: true, opacity: 0.78 })
+        );
+        sg.scale.set(1.3, 0.42, 0.95);
+        setPos(sg, sx, sy + 0.022, sz); sg.rotation.set(rand(), rand(), rand());
+        diorama.add(sg);
+      }
+    }
+
+    // ---- Low Breakwater Pier + Tetrapods (消波块) + Mini Lighthouse! ----
+    // Connecting stone jetty seated cleanly into the dry sand & seabed reaching the round lighthouse pier!
+    const jetty = mkBox(3.75, 1.48, 1.18, seawallMat, { edge: true, edgeOpacity: 0.45 });
+    setPos(jetty, -7.75, 0.06 - 0.74, -6.78);
+    jetty.rotation.y = -0.50;
+    jetty.rotation.z = 0.015;
+    diorama.add(jetty);
+    const jettyCap = mkBox(3.80, 0.08, 1.26, toonMat(0xcac6bf), { edge: true, edgeOpacity: 0.42 });
+    setPos(jettyCap, -7.75, 0.06, -6.78);
+    jettyCap.rotation.y = -0.50;
+    jettyCap.rotation.z = 0.015;
+    diorama.add(jettyCap);
+
+    // Sculpted circular stone pier & stepped base pad for the lighthouse
+    const lhPierCyl = mkCyl(1.42, 1.56, 1.48, 24, seawallMat, { hull: 0.02 });
+    setPos(lhPierCyl, -9.6, -0.52, -7.8); diorama.add(lhPierCyl);
+    const lhBasePad = mkCyl(1.20, 1.28, 0.36, 24, toonMat(0xc2c0ba), { hull: 0.018 });
+    setPos(lhBasePad, -9.6, 0.20, -7.8); diorama.add(lhBasePad);
+
+    // Authentic 4-legged cast-concrete Tetrapods (消波块)!
+    function addTetrapod(x, y, z, scale = 0.52) {
+      const tp = new THREE.Group();
+      const mat = toonMat(P.tetrapod);
+      const dirs = [
+        [0, 1, 0],
+        [0.9428, -0.3333, 0],
+        [-0.4714, -0.3333, 0.8165],
+        [-0.4714, -0.3333, -0.8165],
+      ];
+      dirs.forEach(([dx, dy, dz]) => {
+        const leg = mkCyl(0.18 * scale, 0.34 * scale, 0.92 * scale, 8, mat, { hull: 0.015 });
+        const v = new THREE.Vector3(dx, dy, dz).normalize();
+        leg.position.copy(v).multiplyScalar(0.42 * scale);
+        leg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v);
+        tp.add(leg);
+      });
+      setPos(tp, x, y, z);
+      tp.rotation.set(rand() * 0.45, rand() * Math.PI * 2, rand() * 0.45);
+      diorama.add(tp);
+    }
+    [
+      [-8.3, -0.30, -9.35, 0.62],
+      [-7.1, -0.34, -8.90, 0.58],
+      [-10.9, -0.30, -6.35, 0.60],
+      [-10.6, -0.32, -9.25, 0.54],
+      // East seawall tetrapods placed squarely inside shallow translucent sea!
+      [6.1, -0.28, -6.95, 0.58],
+      [7.4, -0.26, -7.30, 0.62],
+      [9.2, -0.28, -6.85, 0.56],
+    ].forEach(([x, y, z, s]) => addTetrapod(x, y, z, s));
+
+    // Charming Mini Lighthouse at (-9.6, -7.8) — completely clear in left-back silhouette!
+    const lh = new THREE.Group();
+    setPos(lh, -9.6, 0.36, -7.8);
+    const tBot = mkCyl(0.46, 0.58, 1.05, 20, toonMat(P.lhWhite), { hull: 0.018 }); tBot.position.y = 0.525; lh.add(tBot);
+    const tBand1 = mkCyl(0.41, 0.46, 0.62, 20, toonMat(P.lhCoral), { hull: 0.018 }); tBand1.position.y = 1.36; lh.add(tBand1);
+    const tMid = mkCyl(0.36, 0.41, 0.85, 20, toonMat(P.lhWhite), { hull: 0.018 }); tMid.position.y = 2.09; lh.add(tMid);
+    const tBand2 = mkCyl(0.34, 0.36, 0.34, 20, toonMat(P.saltBlue), { hull: 0.018 }); tBand2.position.y = 2.68; lh.add(tBand2);
+    const deck = mkCyl(0.50, 0.46, 0.14, 20, toonMat(0x475266), { hull: 0.015 }); deck.position.y = 2.88; lh.add(deck);
+    const rail = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.022, 6, 20), toonMat(0xece5d8));
+    rail.rotation.x = Math.PI / 2; rail.position.y = 3.08; lh.add(rail);
+    const lanternGlass = mkCyl(0.28, 0.28, 0.52, 14, new THREE.MeshBasicMaterial({ color: 0xffdf94 }));
+    lanternGlass.position.y = 3.18; lh.add(lanternGlass);
+    const lhGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: TEX.glowWarm, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.52,
+    }));
+    lhGlow.scale.set(1.75, 1.75, 1); setPos(lhGlow, 0, 3.20, 0); lh.add(lhGlow);
+    const lhDome = new THREE.Mesh(new THREE.SphereGeometry(0.31, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), toonMat(P.lhCoral));
+    lhDome.position.y = 3.44; addHull(lhDome, 0.015); lh.add(lhDome);
+    const finial = mkCyl(0.015, 0.04, 0.36, 8, toonMat(0x475266)); finial.position.y = 3.84; lh.add(finial);
+    // Tiny cute lighthouse door
+    const lhDoor = mkBox(0.22, 0.42, 0.08, toonMat(P.saltBlue), { edge: true, edgeOpacity: 0.45 });
+    setPos(lhDoor, 0.38, 0.24, 0.36); lhDoor.rotation.y = Math.PI * 0.25; lh.add(lhDoor);
+    diorama.add(lh);
+
+    // Sweeping soft volumetric lighthouse beam (fixed UV taper + Fresnel edge fade + clipped inside base!)
+    const beamPivot = new THREE.Group();
+    setPos(beamPivot, -9.6, 3.56, -7.8);
+    const beamMat = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(0xffe096) } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vNormalW;
+        varying vec3 vWorldPos;
+        void main() {
+          vUv = uv;
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          vNormalW = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        varying vec2 vUv;
+        varying vec3 vNormalW;
+        varying vec3 vWorldPos;
+        void main() {
+          // ConeGeometry uv.y is 1.0 at lantern apex and 0.0 at outer rim!
+          float axial = pow(vUv.y, 1.9) * smoothstep(0.0, 0.38, vUv.y);
+          vec3 vDir = normalize(cameraPosition - vWorldPos);
+          float fres = pow(abs(dot(normalize(vNormalW), vDir)), 1.65);
+          // Fade softly strictly inside the 24x24 square base so beam never overhangs!
+          float edgeX = 1.0 - smoothstep(10.6, 11.82, abs(vWorldPos.x));
+          float edgeZ = 1.0 - smoothstep(10.6, 11.82, abs(vWorldPos.z));
+          float alpha = axial * fres * edgeX * edgeZ * 0.24;
+          gl_FragColor = vec4(uColor, alpha);
+        }
+      `,
+    });
+    const beamGeo1 = new THREE.ConeGeometry(0.86, 3.9, 28, 1, true);
+    beamGeo1.translate(0, -1.95, 0);
+    beamGeo1.rotateZ(Math.PI / 2 - 0.16);
+    const beam1 = new THREE.Mesh(beamGeo1, beamMat);
+    const beam2 = beam1.clone();
+    beam2.rotation.y = Math.PI;
+    beam1.renderOrder = 5; beam2.renderOrder = 5;
+    beamPivot.add(beam1, beam2);
+    diorama.add(beamPivot);
+
+    // =========================================================================
+    // 16. COASTAL FOLIAGE, HYDRANGEAS & SUBTLE HUMID DUSK MOTES
+    // =========================================================================
+    const swayFoliage = [];
+    function addHydrangeaBush(x, y, z, scale = 1.0) {
+      const bush = new THREE.Group();
+      setPos(bush, x, y, z);
+      const leafPalette = [P.leafDeep, P.leafMid, P.leafLight];
+      const flowerPalette = [P.hydrangeaBlue, P.hydrangeaPink, P.hydrangeaLilac];
+      for (let i = 0; i < 6; i++) {
+        const s = (0.28 + rand() * 0.16) * scale;
+        const m = new THREE.Mesh(new THREE.IcosahedronGeometry(s, 1), toonMat(leafPalette[i % 3], { grad: gradSoft }));
+        m.position.set(randRange(-0.34, 0.34) * scale, s * 0.72, randRange(-0.28, 0.28) * scale);
+        m.castShadow = true;
+        addHull(m, 0.016);
+        bush.add(m);
+      }
+      // Cute pastel hydrangea blooms
+      for (let i = 0; i < 5; i++) {
+        const fs = (0.11 + rand() * 0.04) * scale;
+        const f = new THREE.Mesh(new THREE.DodecahedronGeometry(fs, 0), toonMat(flowerPalette[i % 3]));
+        f.position.set(randRange(-0.32, 0.32) * scale, (0.30 + rand() * 0.18) * scale, randRange(-0.22, 0.22) * scale);
+        bush.add(f);
+      }
+      diorama.add(bush);
+      swayFoliage.push({ obj: bush, phase: rand() * 6.28, amp: 0.032 });
+    }
+    addHydrangeaBush(-4.15, ALLEY_Y, 2.25, 1.05);
+    addHydrangeaBush(-4.20, ALLEY_Y, -3.55, 0.92);
+    addHydrangeaBush(5.72, SIDEWALK_Y, 3.65, 0.72);
+    addHydrangeaBush(-5.15, SIDEWALK_Y, 4.60, 0.78);
+
+    // Coastal Japanese Pine / Mini Palm Tree beside back-left alley entrance (swaying softly!)
+    const treeGroup = new THREE.Group();
+    setPos(treeGroup, -4.15, ALLEY_Y, -4.05);
+    const trunk = mkCyl(0.10, 0.16, 2.35, 10, toonMat(0x8c6850), { hull: 0.016 });
+    trunk.position.y = 1.15; trunk.rotation.z = -0.10; treeGroup.add(trunk);
+    const crownGroup = new THREE.Group();
+    crownGroup.position.set(0.12, 2.35, 0);
+    [[0, 0.35, 0, 0.92], [-0.55, 0.15, 0.28, 0.68], [0.52, 0.12, -0.25, 0.64], [0.18, 0.68, 0.2, 0.56]].forEach(([cx, cy, cz, cr], idx) => {
+      const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(cr, 1), toonMat([P.leafMid, P.leafDeep, P.leafLight, P.leafMid][idx], { grad: gradSoft }));
+      puff.scale.set(1.15, 0.68, 1.1);
+      puff.position.set(cx, cy, cz); puff.castShadow = true;
+      addHull(puff, 0.02);
+      crownGroup.add(puff);
+    });
+    treeGroup.add(crownGroup);
+    diorama.add(treeGroup);
+    swayFoliage.push({ obj: crownGroup, phase: 0.9, amp: 0.042 });
+
+    // Sparse delicate dusk warm motes drifting softly around streetlamp & storefront
+    const moteCount = 24;
+    const motePos = new Float32Array(moteCount * 3);
+    const moteMeta = [];
+    for (let i = 0; i < moteCount; i++) {
+      const bx = randRange(-5.5, 6.2);
+      const by = randRange(0.7, 4.6);
+      const bz = randRange(-2.5, 6.0);
+      motePos[i * 3 + 0] = bx;
+      motePos[i * 3 + 1] = by;
+      motePos[i * 3 + 2] = bz;
+      moteMeta.push({ bx, by, bz, p: rand() * 6.28, s: randRange(0.4, 0.9) });
+    }
+    const moteGeo = new THREE.BufferGeometry();
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+    const moteMat = new THREE.PointsMaterial({
+      color: 0xffe4a8,
+      map: TEX.glowWarm,
+      size: 0.22,
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const motes = new THREE.Points(moteGeo, moteMat);
+    diorama.add(motes);
+
+    // =========================================================================
+    // 17. ANIMATION LOOP (CALM, RESTRAINED, ENDLESS COLLECTIBLE LOOPS)
+    // =========================================================================
+    const clock = new THREE.Clock();
+    const baseDoorLX = doorCenterX - doorW * 0.5 + 0.01;
+    const baseDoorRX = doorCenterX + doorW * 0.5 - 0.01;
+
+    function updateAnimations(t) {
+      skyUniforms.uTime.value = t;
+      beachUniforms.uTime.value = t;
+      seaUniforms.uTime.value = t;
+      resinSideUniforms.uTime.value = t;
+      puddleUniforms.uTime.value = t;
+
+      // 1. Slow lighthouse beam rotation across the shallow bay
+      const lhAngle = t * 0.42;
+      beamPivot.rotation.y = -lhAngle;
+      seaUniforms.uLhAngle.value = lhAngle;
+
+      // 2. Gentle sea breeze sway on foliage, awning flaps, posters, wind chime, wires
+      swayFoliage.forEach(item => {
+        item.obj.rotation.z = Math.sin(t * 1.1 + item.phase) * item.amp;
+        item.obj.rotation.x = Math.cos(t * 0.85 + item.phase) * (item.amp * 0.55);
+      });
+      valanceFlaps.forEach((fp, i) => {
+        fp.rotation.x = 0.06 + Math.sin(t * 2.1 + i * 0.55) * 0.085;
+      });
+      posterFlaps.forEach((pf, i) => {
+        pf.rotation.z = -0.025 + Math.sin(t * 1.65 + i * 1.1) * 0.032;
+      });
+      windChimePivot.rotation.z = Math.sin(t * 1.9) * 0.14;
+      windChimePivot.rotation.x = Math.cos(t * 1.35) * 0.07;
+
+      swayWires.forEach(w => {
+        const attr = w.line.geometry.attributes.position;
+        const N = w.basePts.length - 1;
+        for (let i = 1; i < N; i++) {
+          const u = i / N;
+          const sway = Math.sin(u * Math.PI) * Math.sin(t * 0.95 + w.phase) * 0.06;
+          attr.setXYZ(i, w.basePts[i].x + sway, w.basePts[i].y + Math.abs(sway) * 0.25, w.basePts[i].z + sway * 0.6);
+        }
+        attr.needsUpdate = true;
+      });
+
+      // 3. AC condenser fans + periodic water droplet & puddle ripple
+      acFanBlades.forEach((f, i) => { f.rotation.x = t * (5.2 + i * 0.4); });
+      const dripCycle = (t * 0.45) % 1.0; // one drop every ~2.2s
+      const fallDur = 0.34;
+      if (dripCycle < fallDur) {
+        const p = dripCycle / fallDur;
+        dripDrop.visible = true;
+        dripDrop.position.set(-2.55, 0.54 - (0.54 - ALLEY_Y - 0.02) * p * p, -1.78);
+        puddleUniforms.uDripRipple.value = -1.0;
+      } else {
+        dripDrop.visible = false;
+        puddleUniforms.uDripRipple.value = (dripCycle - fallDur) / (1.0 - fallDur);
+      }
+
+      // 4. Sliding automatic double doors opening occasionally with extra warm spill!
+      const doorCycle = t % 13.0;
+      let openAmt = 0;
+      if (doorCycle > 7.0 && doorCycle < 8.4) openAmt = smoothstep(7.0, 8.4, doorCycle);
+      else if (doorCycle >= 8.4 && doorCycle < 10.6) openAmt = 1;
+      else if (doorCycle >= 10.6 && doorCycle < 12.0) openAmt = 1 - smoothstep(10.6, 12.0, doorCycle);
+      doorLeft.position.x = baseDoorLX - openAmt * 0.82;
+      doorRight.position.x = baseDoorRX + openAmt * 0.82;
+      doorSpillMat.opacity = 0.24 + openAmt * 0.24;
+      doorSpill.scale.set(1.0 + openAmt * 0.14, 1.0 + openAmt * 0.22, 1);
+
+      // 5. Subtle warm fluorescent sign breathing & occasional faint nostalgia flicker
+      const breath = 0.96 + 0.04 * Math.sin(t * 0.7);
+      const flick = (Math.sin(t * 1.9) > 0.992 && Math.sin(t * 27.0) > 0.3) ? 0.84 : 1.0;
+      fasciaSignMatMain.emissiveIntensity = 0.44 * breath;
+      bladeMat.emissiveIntensity = 0.40 * breath * flick;
+      storeLightMain.intensity = 1.35 * (0.98 + 0.02 * Math.sin(t * 1.3));
+
+      // 6. Cold mist slowly sinking around beverage chiller & ice cream chest
+      mistPuffs.forEach(m => {
+        const p = (t * m.speed + m.phase) % 1.0;
+        const drop = m.isChest ? 0.38 : 0.62;
+        m.sp.position.y = m.baseY - p * drop;
+        m.sp.position.x = m.baseX + Math.sin(t * 0.6 + m.phase * 6.28) * 0.08;
+        m.sp.material.opacity = Math.sin(p * Math.PI) * (m.isChest ? 0.24 : 0.18);
+      });
+
+      // 7. Spinning checkout mini desk fan!
+      deskFanBlades.rotation.z = -t * 7.8;
+
+      // 8. Distant corner traffic signal gently transitioning (green -> amber -> red)
+      const sigCycle = t % 15.0;
+      const activeIdx = sigCycle < 7.0 ? 0 : (sigCycle < 9.2 ? 1 : 2);
+      sigLights.forEach((l, i) => {
+        const colors = [0x6ce3ba, 0xffd272, 0xf27d78];
+        const dim = [0x2a4540, 0x4b422d, 0x4a2f32];
+        l.material.color.setHex(i === activeIdx ? colors[i] : dim[i]);
+      });
+
+      // 9. Gentle humid dusk floating dust motes
+      const mArr = moteGeo.attributes.position.array;
+      for (let i = 0; i < moteCount; i++) {
+        const mt = moteMeta[i];
+        mArr[i * 3 + 0] = mt.bx + Math.sin(t * mt.s + mt.p) * 0.24;
+        mArr[i * 3 + 1] = mt.by + Math.cos(t * mt.s * 0.8 + mt.p) * 0.16;
+        mArr[i * 3 + 2] = mt.bz + Math.sin(t * mt.s * 0.6 + mt.p * 1.4) * 0.22;
+      }
+      moteGeo.attributes.position.needsUpdate = true;
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+      updateAnimations(t);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    });
+
+    // Expose a minimal debug hook purely for headless visual inspection (zero UI impact)
+    window.__diorama = {
+      scene, camera, controls,
+      setView(px, py, pz, tx, ty, tz) {
+        camera.position.set(px, py, pz);
+        controls.target.set(tx, ty, tz);
+        controls.update();
+        renderer.render(scene, camera);
+      },
+      renderAt(sec) {
+        updateAnimations(sec);
+        controls.update();
+        renderer.render(scene, camera);
+      },
+    };
+
+    // Start immediately!
+    updateAnimations(0);
+    renderer.render(scene, camera);
+    animate();
+  })();
+  </script>
+</body>
+</html>
