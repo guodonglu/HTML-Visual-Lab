@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>盛夏黄昏的海边便利店街角微缩场景</title>
-  <meta name="description" content="三渲二日式青春动画风格的海边便利店街角三维微缩景观，完整正方形树脂地台、通透海水切面、可自由旋转缩放观察，无任何UI遮挡。" />
+  <meta name="description" content="三渲二日式青春动画风格的海边便利店街角三维微缩景观，完整正方形树脂地台、通透海水切面、晴/阴/雨/雪四季天气自动循环切换，可自由旋转缩放观察，无任何UI遮挡。" />
   <meta name="instructions" content="拖拽旋转视角 · 滚轮或双指缩放 · 右键平移观察细节" />
   <script src="./vendor/three.min.js"></script>
   <script>
@@ -988,9 +988,17 @@
     // =========================================================================
     // 5. ANIME SUMMER-DUSK SKY DOME (PEACH ORANGE → CORAL → SEA-SALT → INDIGO)
     // =========================================================================
+    const weatherUniforms = {
+      uCloudy: { value: 0 },
+      uRain: { value: 0 },
+      uSnow: { value: 0 },
+    };
     const skyUniforms = {
       uTime: { value: 0 },
       uSunDir: { value: new THREE.Vector3(-0.72, 0.08, -0.68).normalize() },
+      uCloudy: weatherUniforms.uCloudy,
+      uRain: weatherUniforms.uRain,
+      uSnow: weatherUniforms.uSnow,
     };
     const skyDome = new THREE.Mesh(
       new THREE.SphereGeometry(135, 48, 32),
@@ -1008,6 +1016,9 @@
         fragmentShader: `
           uniform float uTime;
           uniform vec3 uSunDir;
+          uniform float uCloudy;
+          uniform float uRain;
+          uniform float uSnow;
           varying vec3 vWorldDir;
 
           float hash(vec2 p) {
@@ -1032,9 +1043,10 @@
 
           void main() {
             vec3 d = normalize(vWorldDir);
-            float h = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
             float elev = max(d.y, 0.0);
+            float wClear = clamp(1.0 - uCloudy - uRain - uSnow, 0.0, 1.0);
 
+            // Clear summer-dusk sky palette
             vec3 cBottom = vec3(0.26, 0.34, 0.52);
             vec3 cPeach  = vec3(1.00, 0.72, 0.54);
             vec3 cCoral  = vec3(0.95, 0.57, 0.64);
@@ -1042,40 +1054,60 @@
             vec3 cSalt   = vec3(0.28, 0.48, 0.70);
             vec3 cIndigo = vec3(0.13, 0.20, 0.38);
 
-            vec3 col = mix(cPeach, cCoral, smoothstep(0.0, 0.14, elev));
-            col = mix(col, cLilac, smoothstep(0.10, 0.28, elev));
-            col = mix(col, cSalt, smoothstep(0.22, 0.48, elev));
-            col = mix(col, cIndigo, smoothstep(0.45, 0.90, elev));
-
+            vec3 colClear = mix(cPeach, cCoral, smoothstep(0.0, 0.14, elev));
+            colClear = mix(colClear, cLilac, smoothstep(0.10, 0.28, elev));
+            colClear = mix(colClear, cSalt, smoothstep(0.22, 0.48, elev));
+            colClear = mix(colClear, cIndigo, smoothstep(0.45, 0.90, elev));
             if (d.y < 0.0) {
-              col = mix(cCoral * 0.78, cBottom * 0.85, smoothstep(0.0, 0.28, -d.y));
+              colClear = mix(cCoral * 0.78, cBottom * 0.85, smoothstep(0.0, 0.28, -d.y));
             }
-
-            // Warm sunset glow just dipped behind the sea horizon (restrained, no white blowout)
             float sunDot = max(dot(d, normalize(vec3(uSunDir.x, max(uSunDir.y, 0.03), uSunDir.z))), 0.0);
-            col += vec3(0.95, 0.56, 0.36) * pow(sunDot, 5.0) * 0.28;
-            col += vec3(1.0, 0.82, 0.58) * pow(sunDot, 22.0) * 0.24;
+            colClear += vec3(0.95, 0.56, 0.36) * pow(sunDot, 5.0) * 0.28;
+            colClear += vec3(1.0, 0.82, 0.58) * pow(sunDot, 22.0) * 0.24;
 
-            // Stylized anime dusk clouds along horizon band
-            if (d.y > -0.02 && d.y < 0.42) {
-              vec2 uv = vec2(atan(d.z, d.x) * 2.2, elev * 4.5);
-              float n = fbm(uv + vec2(uTime * 0.008, 0.0));
-              float cloudMask = smoothstep(0.49, 0.66, n)
-                * smoothstep(-0.01, 0.06, d.y)
-                * (1.0 - smoothstep(0.18, 0.40, d.y));
-              // Layered warm peach underside & soft lavender top
-              float edge = smoothstep(0.48, 0.58, n) - smoothstep(0.58, 0.72, n);
-              vec3 cloudCol = mix(vec3(0.60, 0.54, 0.74), vec3(0.98, 0.72, 0.58), edge + pow(sunDot, 2.0) * 0.45);
-              col = mix(col, cloudCol, cloudMask * 0.68);
+            // Overcast cloudy slate-lavender palette
+            vec3 colCloudy = mix(vec3(0.68, 0.68, 0.78), vec3(0.46, 0.52, 0.66), smoothstep(0.0, 0.35, elev));
+            colCloudy = mix(colCloudy, vec3(0.32, 0.39, 0.53), smoothstep(0.30, 0.90, elev));
+            if (d.y < 0.0) colCloudy = mix(vec3(0.56, 0.58, 0.69), vec3(0.30, 0.36, 0.48), smoothstep(0.0, 0.28, -d.y));
+
+            // Rainy twilight storm-blue palette
+            vec3 colRain = mix(vec3(0.34, 0.43, 0.56), vec3(0.21, 0.28, 0.42), smoothstep(0.0, 0.36, elev));
+            colRain = mix(colRain, vec3(0.12, 0.17, 0.29), smoothstep(0.32, 0.90, elev));
+            if (d.y < 0.0) colRain = mix(vec3(0.28, 0.35, 0.48), vec3(0.15, 0.20, 0.32), smoothstep(0.0, 0.28, -d.y));
+
+            // Snowy serene periwinkle winter-dusk palette
+            vec3 colSnow = mix(vec3(0.84, 0.79, 0.86), vec3(0.64, 0.72, 0.86), smoothstep(0.0, 0.28, elev));
+            colSnow = mix(colSnow, vec3(0.40, 0.51, 0.70), smoothstep(0.26, 0.90, elev));
+            if (d.y < 0.0) colSnow = mix(vec3(0.70, 0.74, 0.84), vec3(0.42, 0.50, 0.66), smoothstep(0.0, 0.28, -d.y));
+
+            vec3 col = colClear * wClear + colCloudy * uCloudy + colRain * uRain + colSnow * uSnow;
+
+            // Stylized anime clouds: wisps in clear, full layered blanket in cloudy/rain/snow
+            float cover = uCloudy * 0.85 + uRain * 0.95 + uSnow * 0.65;
+            if (d.y > -0.04) {
+              float speed = 0.008 + uRain * 0.022 + uCloudy * 0.008;
+              vec2 uv = vec2(atan(d.z, d.x) * (2.2 + cover * 0.5), elev * 4.2);
+              float n = fbm(uv + vec2(uTime * speed, 0.0));
+              float thresh = mix(0.49, 0.28, clamp(cover, 0.0, 1.0));
+              float heightFade = 1.0 - smoothstep(mix(0.18, 0.75, cover), mix(0.40, 0.98, cover), d.y);
+              float cloudMask = smoothstep(thresh, thresh + 0.18, n)
+                * smoothstep(-0.02, 0.06, d.y) * heightFade;
+              float edge = smoothstep(thresh - 0.01, thresh + 0.10, n) - smoothstep(thresh + 0.10, thresh + 0.24, n);
+              vec3 clearCloud = mix(vec3(0.60, 0.54, 0.74), vec3(0.98, 0.72, 0.58), edge + pow(sunDot, 2.0) * 0.45);
+              vec3 overcastCloud = mix(vec3(0.40, 0.46, 0.58), vec3(0.68, 0.70, 0.80), edge + 0.25);
+              vec3 rainCloud = mix(vec3(0.16, 0.22, 0.34), vec3(0.35, 0.43, 0.56), edge + 0.15);
+              vec3 snowCloud = mix(vec3(0.62, 0.69, 0.82), vec3(0.88, 0.87, 0.93), edge + 0.3);
+              vec3 cloudCol = clearCloud * wClear + overcastCloud * uCloudy + rainCloud * uRain + snowCloud * uSnow;
+              col = mix(col, cloudCol, cloudMask * mix(0.68, 0.78, cover));
             }
 
-            // Subtle early-evening star glints near zenith
-            if (d.y > 0.34) {
+            // Subtle early-evening star glints (fade out under overcast/rain/snow)
+            if (d.y > 0.34 && wClear > 0.05) {
               vec2 sg = floor(d.xz / (d.y + 0.1) * 42.0);
               float st = hash(sg);
               if (st > 0.992) {
                 float twinkle = 0.55 + 0.45 * sin(uTime * 1.8 + st * 90.0);
-                col += vec3(1.0, 0.96, 0.88) * twinkle * smoothstep(0.34, 0.7, d.y) * 0.55;
+                col += vec3(1.0, 0.96, 0.88) * twinkle * smoothstep(0.34, 0.7, d.y) * 0.55 * wClear;
               }
             }
 
@@ -1284,6 +1316,9 @@
       uSeaY: { value: SEA_Y },
       uSandTex: { value: TEX.sand },
       uSunDir: { value: new THREE.Vector3(-0.72, 0.34, -0.60).normalize() },
+      uCloudy: weatherUniforms.uCloudy,
+      uRain: weatherUniforms.uRain,
+      uSnow: weatherUniforms.uSnow,
     };
     const beachMat = new THREE.ShaderMaterial({
       uniforms: beachUniforms,
@@ -1304,6 +1339,9 @@
         uniform float uSeaY;
         uniform sampler2D uSandTex;
         uniform vec3 uSunDir;
+        uniform float uCloudy;
+        uniform float uRain;
+        uniform float uSnow;
         varying vec3 vWorldPos;
         varying vec3 vNormalW;
         varying vec2 vUv;
@@ -1313,26 +1351,40 @@
           float ndl = dot(normalize(vNormalW), normalize(uSunDir)) * 0.5 + 0.5;
           // Crisp anime 3-band shading
           float toon = ndl > 0.68 ? 1.0 : (ndl > 0.42 ? 0.85 : 0.68);
-          vec3 dryCol = baseSand * vec3(1.02, 0.96, 0.90) * toon;
-          vec3 wetCol = baseSand * vec3(0.76, 0.66, 0.62) * toon;
+          float overcastSoft = mix(toon, 0.82, uCloudy * 0.6 + uRain * 0.7);
+          vec3 dryCol = baseSand * vec3(1.02, 0.96, 0.90) * overcastSoft;
+          vec3 wetCol = baseSand * vec3(0.76, 0.66, 0.62) * overcastSoft;
           vec3 deepSand = baseSand * vec3(0.56, 0.66, 0.72);
 
-          // Animated lapping wetness line
+          // Animated lapping wetness line (expands slightly during rain)
           float tide = sin(uTime * 1.15 + vWorldPos.x * 0.25 - vWorldPos.z * 0.2) * 0.04;
           float wetBand = 1.0 - smoothstep(uSeaY + 0.02 + tide, uSeaY + 0.20 + tide, vWorldPos.y);
+          wetBand = clamp(wetBand + uRain * 0.55, 0.0, 1.0);
           float underwater = 1.0 - smoothstep(uSeaY - 0.12, uSeaY + 0.02, vWorldPos.y);
           vec3 col = mix(dryCol, wetCol, wetBand);
           col = mix(col, deepSand, underwater * 0.6);
 
-          // Soft peach sunset reflection shimmer on wet sand
+          // Rain cool moody darkening
+          col = mix(col, col * vec3(0.72, 0.78, 0.88), uRain * 0.75);
+          // Cloudy soft coolness
+          col = mix(col, col * vec3(0.88, 0.90, 0.96), uCloudy * 0.55);
+
+          // Soft snow blanket over dry upper sand (leaves wet shoreline crisp!)
+          float snowMask = uSnow * smoothstep(uSeaY + 0.06, uSeaY + 0.22, vWorldPos.y);
+          float snowPatch = 0.88 + 0.12 * sin(vWorldPos.x * 1.3 + vWorldPos.z * 1.1);
+          vec3 snowCol = vec3(0.86, 0.90, 0.97) * overcastSoft * snowPatch;
+          col = mix(col, snowCol, clamp(snowMask * 0.92, 0.0, 1.0));
+
+          // Soft sunset reflection shimmer on wet sand (muted in overcast/snow)
           vec3 viewDir = normalize(cameraPosition - vWorldPos);
           vec3 halfV = normalize(uSunDir + viewDir);
           float spec = pow(max(dot(normalize(vNormalW), halfV), 0.0), 26.0);
           float shimmer = 0.75 + 0.25 * sin(uTime * 2.2 + vWorldPos.x * 3.0 + vWorldPos.z * 2.4);
-          col += vec3(1.0, 0.78, 0.64) * spec * wetBand * (1.0 - underwater) * 0.55 * shimmer;
+          vec3 specCol = mix(vec3(1.0, 0.78, 0.64), vec3(0.78, 0.88, 1.0), uRain * 0.75);
+          col += specCol * spec * wetBand * (1.0 - underwater) * 0.52 * shimmer * (1.0 - uCloudy * 0.55) * (1.0 - uSnow * 0.75);
 
           // Subtle pastel dusk ambient tint
-          col = mix(col, vec3(0.62, 0.58, 0.74), 0.08);
+          col = mix(col, vec3(0.62, 0.58, 0.74), 0.08 * (1.0 - uSnow));
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -1397,6 +1449,9 @@
       uSunDir: { value: new THREE.Vector3(-0.72, 0.16, -0.68).normalize() },
       uLhPos: { value: new THREE.Vector3(-9.6, 3.55, -7.8) },
       uLhAngle: { value: 0 },
+      uCloudy: weatherUniforms.uCloudy,
+      uRain: weatherUniforms.uRain,
+      uSnow: weatherUniforms.uSnow,
     };
 
     const seaGeo = new THREE.PlaneGeometry(BASE_HALF * 2, BASE_HALF * 2, 96, 96);
@@ -1408,6 +1463,7 @@
       vertexShader: `
         uniform float uTime;
         uniform float uSeaY;
+        uniform float uRain;
         uniform sampler2D uHeightMap;
         varying vec3 vWorldPos;
         varying float vDepth;
@@ -1420,8 +1476,9 @@
           vTown = hm.g;
           vDepth = uSeaY - terrainH;
 
-          float w1 = sin(wp.x * 0.65 + wp.z * 0.55 - uTime * 1.45) * 0.028;
-          float w2 = cos(wp.x * 1.1 - wp.z * 0.85 - uTime * 1.05) * 0.015;
+          float ampBoost = 1.0 + uRain * 0.55;
+          float w1 = sin(wp.x * 0.65 + wp.z * 0.55 - uTime * 1.45) * 0.028 * ampBoost;
+          float w2 = cos(wp.x * 1.1 - wp.z * 0.85 - uTime * 1.05) * 0.015 * ampBoost;
           float w = (w1 + w2) * smoothstep(-0.05, 0.35, vDepth);
           // Slight gentle tidal surge along shoreline
           float surge = sin(uTime * 1.15 + wp.x * 0.25 - wp.z * 0.2) * 0.022;
@@ -1437,34 +1494,59 @@
         uniform vec3 uSunDir;
         uniform vec3 uLhPos;
         uniform float uLhAngle;
+        uniform float uCloudy;
+        uniform float uRain;
+        uniform float uSnow;
         varying vec3 vWorldPos;
         varying float vDepth;
         varying float vTown;
+
+        float rainRing(vec2 p, vec2 cellOffset, float t) {
+          vec2 cell = floor(p + cellOffset);
+          vec2 f = fract(p + cellOffset) - 0.5;
+          float rnd = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+          float phase = fract(t * (0.9 + rnd * 0.45) + rnd * 6.28);
+          float d = length(f);
+          return (1.0 - smoothstep(0.0, 0.06, abs(d - phase * 0.44))) * (1.0 - phase);
+        }
 
         void main() {
           if (vTown > 0.45 || vDepth < -0.025) discard;
 
           float d = max(vDepth, 0.0);
-          // Luminous anime resin water gradient
-          vec3 cShallow = vec3(0.56, 0.88, 0.86);
-          vec3 cMid     = vec3(0.30, 0.68, 0.78);
-          vec3 cDeep    = vec3(0.16, 0.36, 0.58);
+          // Luminous anime resin water gradient modulated by weather
+          vec3 cShallow = mix(vec3(0.56, 0.88, 0.86), vec3(0.42, 0.64, 0.72), uCloudy * 0.55 + uRain * 0.65);
+          vec3 cMid     = mix(vec3(0.30, 0.68, 0.78), vec3(0.20, 0.41, 0.56), uCloudy * 0.55 + uRain * 0.75);
+          vec3 cDeep    = mix(vec3(0.16, 0.36, 0.58), vec3(0.11, 0.22, 0.38), uCloudy * 0.55 + uRain * 0.80);
+          cShallow = mix(cShallow, vec3(0.64, 0.86, 0.94), uSnow * 0.55);
+          cMid     = mix(cMid,     vec3(0.28, 0.58, 0.76), uSnow * 0.45);
+          cDeep    = mix(cDeep,    vec3(0.14, 0.30, 0.52), uSnow * 0.45);
+
           vec3 col = mix(cShallow, cMid, smoothstep(0.02, 0.34, d));
           col = mix(col, cDeep, smoothstep(0.28, 0.90, d));
 
-          // Subtle sunset coral/peach sky reflection on ripples
+          // Sky reflection on ripples (peach sunset in clear, cool blue-silver in cloudy/rain/snow)
           float wavePattern = sin(vWorldPos.x * 1.35 + vWorldPos.z * 1.15 - uTime * 1.55);
           float wavePattern2 = sin(vWorldPos.x * 2.1 - vWorldPos.z * 1.8 - uTime * 1.1);
           float glints = smoothstep(0.76, 0.96, wavePattern * 0.6 + wavePattern2 * 0.4);
           vec3 vDir = normalize(cameraPosition - vWorldPos);
           float fres = pow(1.0 - max(vDir.y, 0.0), 2.2);
-          col = mix(col, vec3(0.96, 0.68, 0.62), fres * 0.36 + glints * 0.14);
+          vec3 skyRefCol = mix(vec3(0.96, 0.68, 0.62), vec3(0.62, 0.70, 0.84), clamp(uCloudy + uRain, 0.0, 1.0));
+          skyRefCol = mix(skyRefCol, vec3(0.84, 0.88, 0.96), uSnow * 0.7);
+          col = mix(col, skyRefCol, fres * 0.36 + glints * 0.14);
+
+          // Animated raindrop ripple rings across the ocean surface
+          if (uRain > 0.02) {
+            float rr = rainRing(vWorldPos.xz * 0.85, vec2(0.0), uTime)
+                     + rainRing(vWorldPos.xz * 0.85 + vec2(3.7, 5.2), vec2(0.5), uTime * 1.15);
+            col = mix(col, vec3(0.84, 0.94, 1.0), clamp(rr * uRain * 0.55, 0.0, 0.65));
+          }
 
           // Sunset specular shimmer path across the water
           vec3 nApprox = normalize(vec3(wavePattern * 0.08, 1.0, wavePattern2 * 0.08));
           vec3 hVec = normalize(uSunDir + vDir);
           float spec = pow(max(dot(nApprox, hVec), 0.0), 34.0);
-          col += vec3(1.0, 0.84, 0.68) * spec * 0.65;
+          col += vec3(1.0, 0.84, 0.68) * spec * 0.65 * (1.0 - clamp(uCloudy * 0.75 + uRain * 0.9 + uSnow * 0.65, 0.0, 1.0));
 
           // Subtle lighthouse warm pool sweeping across waves
           vec2 toWater = vWorldPos.xz - uLhPos.xz;
@@ -1472,7 +1554,7 @@
           vec2 dirW = toWater / max(distLh, 0.001);
           vec2 bDir = vec2(cos(uLhAngle), sin(uLhAngle));
           float beamHit = pow(max(abs(dot(dirW, bDir)), 0.0), 18.0) * (1.0 - smoothstep(1.2, 6.8, distLh));
-          col += vec3(1.0, 0.88, 0.62) * beamHit * 0.34;
+          col += vec3(1.0, 0.88, 0.62) * beamHit * (0.34 + uRain * 0.18 + uSnow * 0.10);
 
           // Crisp anime painted white shoreline foam lines
           float edgeFoam = 1.0 - smoothstep(0.0, 0.068, d);
@@ -1755,14 +1837,13 @@
     addDrainGrate(8.75, 0.4, Math.PI / 2);
     addDrainGrate(8.75, -3.4, Math.PI / 2);
 
-    // Animated Shallow Puddles (sunset sky + konbini warm reflection shader!)
+    // Animated Shallow Puddles (sunset sky + konbini warm reflection + rain splash ripples!)
     const puddleUniforms = {
       uTime: { value: 0 },
       uDripRipple: { value: 0 },
     };
+    const puddleMeshes = [];
     function makePuddle(sx, sz, x, y, z, rotY, isDripTarget = false) {
-      const shape = new THREE.Shape();
-      shape.absellipse(0, 0, sx, sz, 0, Math.PI * 2, false, 0);
       const pts = [];
       for (let i = 0; i < 24; i++) {
         const a = (i / 24) * Math.PI * 2;
@@ -1776,6 +1857,9 @@
           uTime: puddleUniforms.uTime,
           uDripRipple: isDripTarget ? puddleUniforms.uDripRipple : { value: -1.0 },
           uWarm: { value: new THREE.Color(isDripTarget ? 0xffd79e : 0xffbd94) },
+          uCloudy: weatherUniforms.uCloudy,
+          uRain: weatherUniforms.uRain,
+          uSnow: weatherUniforms.uSnow,
         },
         transparent: true,
         depthWrite: false,
@@ -1784,12 +1868,25 @@
           uniform float uTime;
           uniform float uDripRipple;
           uniform vec3 uWarm;
+          uniform float uCloudy;
+          uniform float uRain;
+          uniform float uSnow;
           varying vec2 vL;
           varying vec3 vW;
+
+          float splash(vec2 p, vec2 c, float phase) {
+            float d = abs(length(p - c) - phase * 0.34);
+            return (1.0 - smoothstep(0.0, 0.032, d)) * (1.0 - phase);
+          }
+
           void main() {
             float r = length(vL);
             float shimmer = 0.5 + 0.5 * sin(vW.x * 5.0 + vW.z * 3.5 + uTime * 2.2);
-            vec3 skyRef = mix(vec3(0.45, 0.65, 0.88), uWarm, 0.42 + 0.25 * shimmer);
+            vec3 baseRef = mix(vec3(0.45, 0.65, 0.88), uWarm, 0.42 + 0.25 * shimmer);
+            vec3 rainRef = mix(vec3(0.24, 0.34, 0.50), vec3(0.95, 0.80, 0.56), 0.28 + 0.24 * shimmer);
+            vec3 skyRef = mix(baseRef, vec3(0.44, 0.52, 0.66), uCloudy * 0.55);
+            skyRef = mix(skyRef, rainRef, uRain * 0.78);
+            skyRef = mix(skyRef, vec3(0.76, 0.84, 0.94), uSnow * 0.62);
             float ring = 0.0;
             if (uDripRipple >= 0.0) {
               float d = abs(r - uDripRipple * 0.48);
@@ -1797,8 +1894,16 @@
               float d2 = abs(r - max(uDripRipple - 0.22, 0.0) * 0.48);
               ring += (1.0 - smoothstep(0.0, 0.035, d2)) * (1.0 - uDripRipple) * 0.5;
             }
+            if (uRain > 0.02) {
+              float p1 = fract(uTime * 1.35 + vW.x * 0.31);
+              float p2 = fract(uTime * 1.15 + 0.43 + vW.z * 0.29);
+              float p3 = fract(uTime * 1.55 + 0.77);
+              ring += (splash(vL, vec2(-0.28, -0.06), p1)
+                     + splash(vL, vec2(0.24, 0.14), p2)
+                     + splash(vL, vec2(0.04, -0.18), p3)) * uRain * 0.72;
+            }
             vec3 col = mix(skyRef, vec3(1.0, 0.96, 0.92), clamp(ring, 0.0, 1.0));
-            gl_FragColor = vec4(col, 0.58 + ring * 0.35);
+            gl_FragColor = vec4(col, clamp(0.58 + uRain * 0.14 + ring * 0.34, 0.0, 0.92));
           }
         `,
       });
@@ -1807,6 +1912,7 @@
       setPos(m, x, y, z);
       m.renderOrder = 2;
       diorama.add(m);
+      puddleMeshes.push({ mesh: m, isDripTarget });
     }
     makePuddle(1.12, 0.56, 5.35, ROAD_Y + 0.015, 6.65, 0.18, false);
     makePuddle(0.95, 0.48, -1.6, ROAD_Y + 0.015, 8.2, -0.25, false);
@@ -2731,8 +2837,8 @@
       poleTops.push(new THREE.Vector3(x, SIDEWALK_Y + h - 0.38, z));
       return p;
     }
-    addUtilityPole(-4.35, 4.65, 7.1);
-    addUtilityPole(-4.35, -4.55, 6.85);
+    addUtilityPole(-4.40, 4.68, 7.1);
+    addUtilityPole(-1.95, -4.62, 6.85);
     addUtilityPole(8.35, -4.65, 7.0);
 
     const swayWires = [];
@@ -2862,7 +2968,7 @@
       diorama.add(sg);
     }
     addWoodenStairs(-6.6, 4.18, 2.85, SIDEWALK_Y + 0.02, -0.02, 5);
-    addWoodenStairs(-3.45, -4.40, -5.85, ALLEY_Y + 0.02, -0.06, 5);
+    addWoodenStairs(-3.45, -4.40, -5.85, ALLEY_Y + 0.02, -0.14, 5);
 
     // Closed/folded beach umbrella resting horizontally on the sand beside a beach towel!
     const foldedUmb = new THREE.Group();
@@ -2870,8 +2976,8 @@
     fPole.rotation.z = Math.PI / 2; foldedUmb.add(fPole);
     const fCloth = mkCyl(0.05, 0.16, 1.38, 12, toonMat(0xffffff, { map: TEX.umbClosed }), { hull: 0.012 });
     fCloth.rotation.z = Math.PI / 2; fCloth.position.x = -0.18; foldedUmb.add(fCloth);
-    setPos(foldedUmb, -6.08, beachHeight(-6.08, 1.15) + 0.09, 1.15);
-    foldedUmb.rotation.set(0.02, 0.42, 0.04);
+    setPos(foldedUmb, -6.08, beachHeight(-6.08, 1.15) + 0.06, 1.15);
+    foldedUmb.rotation.set(0.0, 0.42, -0.06);
     diorama.add(foldedUmb);
     // Towel trace left on sand
     const sandTowel = mkBox(0.75, 0.022, 1.28, toonMat(P.peach), { cast: false, receive: true });
@@ -3048,6 +3154,22 @@
     // 16. COASTAL FOLIAGE, HYDRANGEAS & SUBTLE HUMID DUSK MOTES
     // =========================================================================
     const swayFoliage = [];
+    const snowMat = toonMat(0xecf2fa, {
+      grad: gradSoft,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const snowCaps = [];
+    function registerSnowCap(mesh) {
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      mesh.visible = false;
+      mesh.renderOrder = 3;
+      snowCaps.push(mesh);
+      return mesh;
+    }
+
     function addHydrangeaBush(x, y, z, scale = 1.0) {
       const bush = new THREE.Group();
       setPos(bush, x, y, z);
@@ -3056,10 +3178,23 @@
       for (let i = 0; i < 6; i++) {
         const s = (0.28 + rand() * 0.16) * scale;
         const m = new THREE.Mesh(new THREE.IcosahedronGeometry(s, 1), toonMat(leafPalette[i % 3], { grad: gradSoft }));
-        m.position.set(randRange(-0.34, 0.34) * scale, s * 0.72, randRange(-0.28, 0.28) * scale);
+        const px = randRange(-0.34, 0.34) * scale;
+        const py = s * 0.72;
+        const pz = randRange(-0.28, 0.28) * scale;
+        m.position.set(px, py, pz);
         m.castShadow = true;
         addHull(m, 0.016);
         bush.add(m);
+        // Cute snow puff resting right on top of each foliage cluster (sways in sync!)
+        if (i < 4) {
+          const cap = new THREE.Mesh(
+            new THREE.SphereGeometry(s * 0.82, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.5),
+            snowMat
+          );
+          cap.position.set(px, py + s * 0.24, pz);
+          cap.scale.set(1.0, 0.52, 1.0);
+          bush.add(registerSnowCap(cap));
+        }
       }
       // Cute pastel hydrangea blooms
       for (let i = 0; i < 5; i++) {
@@ -3071,28 +3206,172 @@
       diorama.add(bush);
       swayFoliage.push({ obj: bush, phase: rand() * 6.28, amp: 0.032 });
     }
-    addHydrangeaBush(-4.15, ALLEY_Y, 2.25, 1.05);
-    addHydrangeaBush(-4.20, ALLEY_Y, -3.55, 0.92);
-    addHydrangeaBush(5.72, SIDEWALK_Y, 3.65, 0.72);
-    addHydrangeaBush(-5.15, SIDEWALK_Y, 4.60, 0.78);
+    // All bushes positioned cleanly clear of utility poles, streetlamp, stairs, and crates!
+    addHydrangeaBush(-4.02, ALLEY_Y, 2.15, 0.88);
+    addHydrangeaBush(-5.25, beachHeight(-5.25, -2.55), -2.55, 0.72);
+    addHydrangeaBush(5.58, SIDEWALK_Y, 3.75, 0.68);
+    addHydrangeaBush(-8.15, beachHeight(-8.15, 3.55), 3.55, 0.76);
 
-    // Coastal Japanese Pine / Mini Palm Tree beside back-left alley entrance (swaying softly!)
+    // Coastal Japanese Pine placed on dry beach shoulder with circular stone planter ring
+    // (3.7+ units clear of back-left utility pole & completely clear of alley stairs!)
+    const treeX = -5.68, treeZ = -4.35;
+    const treeBaseY = beachHeight(treeX, treeZ);
     const treeGroup = new THREE.Group();
-    setPos(treeGroup, -4.15, ALLEY_Y, -4.05);
-    const trunk = mkCyl(0.10, 0.16, 2.35, 10, toonMat(0x8c6850), { hull: 0.016 });
-    trunk.position.y = 1.15; trunk.rotation.z = -0.10; treeGroup.add(trunk);
+    setPos(treeGroup, treeX, treeBaseY, treeZ);
+    const planter = mkCyl(0.56, 0.62, 0.24, 16, toonMat(0xb6b4b0), { hull: 0.016 });
+    planter.position.y = 0.06;
+    treeGroup.add(planter);
+    const planterSoil = mkCyl(0.46, 0.46, 0.26, 14, toonMat(0x6e594d));
+    planterSoil.position.y = 0.065;
+    treeGroup.add(planterSoil);
+    const trunk = mkCyl(0.10, 0.16, 2.38, 10, toonMat(0x8c6850), { hull: 0.016 });
+    trunk.position.y = 1.20; trunk.rotation.z = 0.08; treeGroup.add(trunk);
     const crownGroup = new THREE.Group();
-    crownGroup.position.set(0.12, 2.35, 0);
+    crownGroup.position.set(-0.10, 2.38, 0);
     [[0, 0.35, 0, 0.92], [-0.55, 0.15, 0.28, 0.68], [0.52, 0.12, -0.25, 0.64], [0.18, 0.68, 0.2, 0.56]].forEach(([cx, cy, cz, cr], idx) => {
       const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(cr, 1), toonMat([P.leafMid, P.leafDeep, P.leafLight, P.leafMid][idx], { grad: gradSoft }));
       puff.scale.set(1.15, 0.68, 1.1);
       puff.position.set(cx, cy, cz); puff.castShadow = true;
       addHull(puff, 0.02);
       crownGroup.add(puff);
+      // Soft rounded snow cap riding on top of each pine crown puff
+      const cap = new THREE.Mesh(
+        new THREE.SphereGeometry(cr * 1.02, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.48),
+        snowMat
+      );
+      cap.scale.set(1.14, 0.44, 1.08);
+      cap.position.set(cx, cy + cr * 0.26, cz);
+      crownGroup.add(registerSnowCap(cap));
     });
     treeGroup.add(crownGroup);
     diorama.add(treeGroup);
     swayFoliage.push({ obj: crownGroup, phase: 0.9, amp: 0.042 });
+
+    // =========================================================================
+    // 16B. WEATHER SYSTEM: SNOW CAPS, RAIN STREAKS & SWIRLING SNOWFLAKES
+    // =========================================================================
+    const snowGroup = new THREE.Group();
+    diorama.add(snowGroup);
+
+    function addSnowSlab(w, h, d, x, y, z, rx = 0, ry = 0) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), snowMat);
+      setPos(m, x, y, z);
+      m.rotation.set(rx, ry, 0);
+      snowGroup.add(registerSnowCap(m));
+    }
+
+    // Konbini roof deck snow blanket + parapet rim + rooftop units (cleanly above solid parapet cap!)
+    addSnowSlab(kW + 0.34, 0.07, kD + 0.34, kCx, kTopY + fasciaH + 0.052, kCz);
+    addSnowSlab(kW + 0.42, 0.06, 0.24, kCx, kTopY + fasciaH + 0.075, kZ1 + 0.11);
+    addSnowSlab(kW + 0.42, 0.06, 0.24, kCx, kTopY + fasciaH + 0.075, kZ0 - 0.11);
+    addSnowSlab(0.24, 0.06, kD + 0.32, kX0 - 0.11, kTopY + fasciaH + 0.075, kCz);
+    addSnowSlab(0.24, 0.06, kD + 0.32, kX1 + 0.11, kTopY + fasciaH + 0.075, kCz);
+    addSnowSlab(1.50, 0.065, 1.04, -0.35, kTopY + fasciaH + 0.635, -1.65);
+    addSnowSlab(1.10, 0.065, 0.84, 1.35, kTopY + fasciaH + 0.50, -1.85);
+    addSnowSlab(0.94, 0.055, 0.94, 3.65, kTopY + fasciaH + 0.17, -0.45);
+    // Striped awning snow blanket
+    addSnowSlab(kW + 0.06, 0.06, 1.10, kCx, kTopY - 0.29, kZ1 + 0.54, 0.26);
+    // Vending machines & recycling bin lids
+    addSnowSlab(0.58, 0.05, 0.74, 5.76, SIDEWALK_Y + 1.74, -3.22);
+    addSnowSlab(0.58, 0.05, 0.74, 5.76, SIDEWALK_Y + 1.74, -2.36);
+    [3.20, 3.64, 4.08].forEach(bx => addSnowSlab(0.38, 0.04, 0.36, bx, SIDEWALK_Y + 0.84, 3.05));
+    // Kei truck cab roof & cargo bed dusting (world coords after truck rotation Y = PI)
+    addSnowSlab(1.36, 0.06, 1.10, 7.26, ROAD_Y + 1.875, -1.60);
+    addSnowSlab(1.24, 0.05, 0.82, 7.26, ROAD_Y + 0.64, 0.25);
+    // Sidewalk & seawall subtle frost strips (keeps entrance doormat & warm glow clear!)
+    addSnowSlab(23.6, 0.035, 1.95, 0, SIDEWALK_Y + 0.018, 10.9);
+    addSnowSlab(4.2, 0.035, 0.72, -9.7, SIDEWALK_Y + 0.018, 4.58);
+    addSnowSlab(13.8, 0.035, 0.65, 4.9, SIDEWALK_Y + 0.018, -4.78);
+    // Seawall cap & stone jetty cap
+    addSnowSlab(4.5, 0.05, 0.34, -9.72, 0.60, 4.16);
+    addSnowSlab(13.9, 0.05, 0.34, 4.98, 0.65, -5.06);
+    addSnowSlab(3.72, 0.05, 1.20, -7.75, 0.12, -6.78, 0, -0.50);
+    // Open beach umbrella snow cap
+    const umbSnow = new THREE.Mesh(
+      new THREE.ConeGeometry(1.16, 0.44, 12, 1, true),
+      snowMat
+    );
+    setPos(umbSnow, -2.55, ALLEY_Y + 2.13, 3.55);
+    umbSnow.rotation.z = 0.08;
+    snowGroup.add(registerSnowCap(umbSnow));
+    // Lighthouse dome snow cap & pier rim
+    const lhSnow = new THREE.Mesh(
+      new THREE.SphereGeometry(0.325, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.46),
+      snowMat
+    );
+    setPos(lhSnow, -9.6, 3.82, -7.8);
+    snowGroup.add(registerSnowCap(lhSnow));
+    const pierSnow = new THREE.Mesh(new THREE.RingGeometry(0.62, 1.18, 24), snowMat);
+    pierSnow.rotation.x = -Math.PI / 2;
+    setPos(pierSnow, -9.6, 0.395, -7.8);
+    snowGroup.add(registerSnowCap(pierSnow));
+
+    // Soft round snowflake texture
+    function makeSnowFlakeTex() {
+      const { c, ctx } = makeCanvas(64, 64);
+      const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+      g.addColorStop(0, 'rgba(255,255,255,0.95)');
+      g.addColorStop(0.55, 'rgba(232,242,255,0.68)');
+      g.addColorStop(1, 'rgba(232,242,255,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 64, 64);
+      return canvasTex(c);
+    }
+
+    // Slanted anime Rain Streaks (LineSegments strictly over diorama footprint)
+    const rainCount = 340;
+    const rainPositions = new Float32Array(rainCount * 6);
+    const rainDrops = [];
+    for (let i = 0; i < rainCount; i++) {
+      rainDrops.push({
+        x: randRange(-11.6, 11.6),
+        y: randRange(0.2, 10.6),
+        z: randRange(-11.6, 11.6),
+        speed: randRange(9.5, 14.0),
+        len: randRange(0.55, 0.95),
+      });
+    }
+    const rainGeo = new THREE.BufferGeometry();
+    rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+    const rainMat = new THREE.LineBasicMaterial({
+      color: 0xd0e6ff,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const rainLines = new THREE.LineSegments(rainGeo, rainMat);
+    rainLines.visible = false;
+    rainLines.renderOrder = 6;
+    diorama.add(rainLines);
+
+    // Gently swirling Snowflakes (Points strictly over diorama footprint)
+    const snowCount = 380;
+    const snowPositions = new Float32Array(snowCount * 3);
+    const snowFlakes = [];
+    for (let i = 0; i < snowCount; i++) {
+      snowFlakes.push({
+        x: randRange(-11.7, 11.7),
+        y: randRange(0.15, 10.6),
+        z: randRange(-11.7, 11.7),
+        speed: randRange(0.85, 1.55),
+        swirl: randRange(0.6, 1.5),
+        phase: rand() * 6.28,
+      });
+    }
+    const snowGeo = new THREE.BufferGeometry();
+    snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPositions, 3));
+    const snowFlakeMat = new THREE.PointsMaterial({
+      color: 0xf4f8ff,
+      map: makeSnowFlakeTex(),
+      size: 0.36,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const snowPoints = new THREE.Points(snowGeo, snowFlakeMat);
+    snowPoints.visible = false;
+    snowPoints.renderOrder = 6;
+    diorama.add(snowPoints);
 
     // Sparse delicate dusk warm motes drifting softly around streetlamp & storefront
     const moteCount = 24;
@@ -3122,52 +3401,173 @@
     diorama.add(motes);
 
     // =========================================================================
-    // 17. ANIMATION LOOP (CALM, RESTRAINED, ENDLESS COLLECTIBLE LOOPS)
+    // 17. ANIMATION & AUTOMATIC 4-WEATHER CYCLE (晴天 → 阴天 → 雨天 → 雪天)
     // =========================================================================
+    const WEATHER_CYCLE = 48.0; // 12s each with smooth cross-fades
+    const WEATHER_NAMES = ['clear', 'cloudy', 'rain', 'snow'];
+    const cSunClear = new THREE.Color(0xffa470);
+    const cSunCloudy = new THREE.Color(0xc8d2e6);
+    const cSunRain = new THREE.Color(0x7a96bd);
+    const cSunSnow = new THREE.Color(0xd8e4f5);
+    const cHemiSkyClear = new THREE.Color(0x769cd4);
+    const cHemiSkyCloudy = new THREE.Color(0x788fb2);
+    const cHemiSkyRain = new THREE.Color(0x546e96);
+    const cHemiSkySnow = new THREE.Color(0x9bb2d4);
+    const cHemiGndClear = new THREE.Color(0x564161);
+    const cHemiGndCloudy = new THREE.Color(0x4b4c63);
+    const cHemiGndRain = new THREE.Color(0x363d54);
+    const cHemiGndSnow = new THREE.Color(0x6a6e8c);
+    const cFogClear = new THREE.Color(0x5571a0);
+    const cFogCloudy = new THREE.Color(0x6c7c98);
+    const cFogRain = new THREE.Color(0x465b7d);
+    const cFogSnow = new THREE.Color(0x8c9cb8);
+    const cAsphaltClear = new THREE.Color(0xffffff);
+    const cAsphaltCloudy = new THREE.Color(0xe0e4ed);
+    const cAsphaltRain = new THREE.Color(0x949fb5);
+    const cAsphaltSnow = new THREE.Color(0xd8e2f0);
+    const tmpCol = new THREE.Color();
+
+    function blend4(c0, c1, c2, c3, wClear, wCloudy, wRain, wSnow, out) {
+      out.setRGB(
+        c0.r * wClear + c1.r * wCloudy + c2.r * wRain + c3.r * wSnow,
+        c0.g * wClear + c1.g * wCloudy + c2.g * wRain + c3.g * wSnow,
+        c0.b * wClear + c1.b * wCloudy + c2.b * wRain + c3.b * wSnow
+      );
+      return out;
+    }
+
+    function computeWeather(t) {
+      const slotDur = WEATHER_CYCLE / 4; // 12s
+      const fade = 3.2;                  // smooth transition duration
+      const ct = ((t % WEATHER_CYCLE) + WEATHER_CYCLE) % WEATHER_CYCLE;
+      const idx = Math.floor(ct / slotDur);
+      const local = ct - idx * slotDur;
+      const nextIdx = (idx + 1) % 4;
+      const w = [0, 0, 0, 0];
+      if (local > slotDur - fade) {
+        const k = smoothstep(slotDur - fade, slotDur, local);
+        w[idx] = 1 - k;
+        w[nextIdx] = k;
+      } else {
+        w[idx] = 1;
+      }
+      return { clear: w[0], cloudy: w[1], rain: w[2], snow: w[3], label: WEATHER_NAMES[idx] };
+    }
+
+    let currentWeather = computeWeather(0);
     const clock = new THREE.Clock();
     const baseDoorLX = doorCenterX - doorW * 0.5 + 0.01;
     const baseDoorRX = doorCenterX + doorW * 0.5 - 0.01;
 
     function updateAnimations(t) {
+      const w = computeWeather(t);
+      currentWeather = w;
+      weatherUniforms.uCloudy.value = w.cloudy;
+      weatherUniforms.uRain.value = w.rain;
+      weatherUniforms.uSnow.value = w.snow;
+
       skyUniforms.uTime.value = t;
       beachUniforms.uTime.value = t;
       seaUniforms.uTime.value = t;
       resinSideUniforms.uTime.value = t;
       puddleUniforms.uTime.value = t;
 
+      // Dynamic lighting & fog for 晴天 / 阴天 / 雨天 / 雪天
+      sunLight.color.copy(blend4(cSunClear, cSunCloudy, cSunRain, cSunSnow, w.clear, w.cloudy, w.rain, w.snow, tmpCol));
+      sunLight.intensity = 0.62 * w.clear + 0.24 * w.cloudy + 0.14 * w.rain + 0.30 * w.snow;
+      hemiLight.color.copy(blend4(cHemiSkyClear, cHemiSkyCloudy, cHemiSkyRain, cHemiSkySnow, w.clear, w.cloudy, w.rain, w.snow, tmpCol));
+      hemiLight.groundColor.copy(blend4(cHemiGndClear, cHemiGndCloudy, cHemiGndRain, cHemiGndSnow, w.clear, w.cloudy, w.rain, w.snow, tmpCol));
+      hemiLight.intensity = 0.48 * w.clear + 0.56 * w.cloudy + 0.48 * w.rain + 0.62 * w.snow;
+      fillLight.intensity = 0.28 * w.clear + 0.24 * w.cloudy + 0.20 * w.rain + 0.32 * w.snow;
+      scene.fog.color.copy(blend4(cFogClear, cFogCloudy, cFogRain, cFogSnow, w.clear, w.cloudy, w.rain, w.snow, tmpCol));
+      scene.fog.density = 0.0028 * w.clear + 0.0042 * w.cloudy + 0.0058 * w.rain + 0.0044 * w.snow;
+      asphaltMat.color.copy(blend4(cAsphaltClear, cAsphaltCloudy, cAsphaltRain, cAsphaltSnow, w.clear, w.cloudy, w.rain, w.snow, tmpCol));
+      paintRefMat.emissiveIntensity = 0.08 + w.rain * 0.14 + w.snow * 0.06;
+
+      // Rain streaks update
+      const showRain = w.rain > 0.02;
+      rainLines.visible = showRain;
+      if (showRain) {
+        rainMat.opacity = w.rain * 0.56;
+        const rArr = rainGeo.attributes.position.array;
+        const windTilt = 0.16;
+        for (let i = 0; i < rainCount; i++) {
+          const d = rainDrops[i];
+          const span = 10.4;
+          const y = 10.6 - (((t * d.speed + d.y) % span + span) % span);
+          const x = d.x - ((10.6 - y) * windTilt * 0.5);
+          const i6 = i * 6;
+          rArr[i6 + 0] = x;
+          rArr[i6 + 1] = y;
+          rArr[i6 + 2] = d.z;
+          rArr[i6 + 3] = x + windTilt * d.len;
+          rArr[i6 + 4] = y - d.len;
+          rArr[i6 + 5] = d.z;
+        }
+        rainGeo.attributes.position.needsUpdate = true;
+      }
+
+      // Snowflakes & dynamic snow accumulation caps update
+      const showSnow = w.snow > 0.015;
+      snowPoints.visible = showSnow;
+      snowGroup.visible = showSnow;
+      snowMat.opacity = clamp(w.snow * 0.94, 0, 0.94);
+      snowCaps.forEach(m => { m.visible = showSnow; });
+      if (showSnow) {
+        snowFlakeMat.opacity = w.snow * 0.88;
+        const sArr = snowGeo.attributes.position.array;
+        for (let i = 0; i < snowCount; i++) {
+          const f = snowFlakes[i];
+          const span = 10.45;
+          const y = 10.6 - (((t * f.speed + f.y) % span + span) % span);
+          const x = clamp(f.x + Math.sin(t * f.swirl + f.phase) * 0.42, -11.75, 11.75);
+          const z = clamp(f.z + Math.cos(t * f.swirl * 0.85 + f.phase) * 0.34, -11.75, 11.75);
+          const i3 = i * 3;
+          sArr[i3 + 0] = x;
+          sArr[i3 + 1] = y;
+          sArr[i3 + 2] = z;
+        }
+        snowGeo.attributes.position.needsUpdate = true;
+      }
+
+      // Puddles gently swell during rain
+      const pudScale = 1.0 + w.rain * 0.14;
+      puddleMeshes.forEach(pm => { pm.mesh.scale.set(pudScale, 1, pudScale); });
+
       // 1. Slow lighthouse beam rotation across the shallow bay
       const lhAngle = t * 0.42;
       beamPivot.rotation.y = -lhAngle;
       seaUniforms.uLhAngle.value = lhAngle;
 
-      // 2. Gentle sea breeze sway on foliage, awning flaps, posters, wind chime, wires
+      // 2. Sea breeze sway (stronger in rain, gentler in snow)
+      const windMul = 1.0 + w.rain * 0.9 + w.cloudy * 0.15 - w.snow * 0.3;
       swayFoliage.forEach(item => {
-        item.obj.rotation.z = Math.sin(t * 1.1 + item.phase) * item.amp;
-        item.obj.rotation.x = Math.cos(t * 0.85 + item.phase) * (item.amp * 0.55);
+        item.obj.rotation.z = Math.sin(t * (1.1 + w.rain * 0.6) + item.phase) * item.amp * windMul;
+        item.obj.rotation.x = Math.cos(t * (0.85 + w.rain * 0.4) + item.phase) * (item.amp * 0.55) * windMul;
       });
       valanceFlaps.forEach((fp, i) => {
-        fp.rotation.x = 0.06 + Math.sin(t * 2.1 + i * 0.55) * 0.085;
+        fp.rotation.x = 0.06 + Math.sin(t * (2.1 + w.rain * 1.1) + i * 0.55) * 0.085 * windMul;
       });
       posterFlaps.forEach((pf, i) => {
-        pf.rotation.z = -0.025 + Math.sin(t * 1.65 + i * 1.1) * 0.032;
+        pf.rotation.z = -0.025 + Math.sin(t * (1.65 + w.rain * 0.9) + i * 1.1) * 0.032 * windMul;
       });
-      windChimePivot.rotation.z = Math.sin(t * 1.9) * 0.14;
-      windChimePivot.rotation.x = Math.cos(t * 1.35) * 0.07;
+      windChimePivot.rotation.z = Math.sin(t * (1.9 + w.rain * 0.8)) * 0.14 * windMul;
+      windChimePivot.rotation.x = Math.cos(t * (1.35 + w.rain * 0.6)) * 0.07 * windMul;
 
-      swayWires.forEach(w => {
-        const attr = w.line.geometry.attributes.position;
-        const N = w.basePts.length - 1;
+      swayWires.forEach(wd => {
+        const attr = wd.line.geometry.attributes.position;
+        const N = wd.basePts.length - 1;
         for (let i = 1; i < N; i++) {
           const u = i / N;
-          const sway = Math.sin(u * Math.PI) * Math.sin(t * 0.95 + w.phase) * 0.06;
-          attr.setXYZ(i, w.basePts[i].x + sway, w.basePts[i].y + Math.abs(sway) * 0.25, w.basePts[i].z + sway * 0.6);
+          const sway = Math.sin(u * Math.PI) * Math.sin(t * 0.95 + wd.phase) * 0.06 * windMul;
+          attr.setXYZ(i, wd.basePts[i].x + sway, wd.basePts[i].y + Math.abs(sway) * 0.25, wd.basePts[i].z + sway * 0.6);
         }
         attr.needsUpdate = true;
       });
 
       // 3. AC condenser fans + periodic water droplet & puddle ripple
       acFanBlades.forEach((f, i) => { f.rotation.x = t * (5.2 + i * 0.4); });
-      const dripCycle = (t * 0.45) % 1.0; // one drop every ~2.2s
+      const dripCycle = (t * 0.45) % 1.0;
       const fallDur = 0.34;
       if (dripCycle < fallDur) {
         const p = dripCycle / fallDur;
@@ -3187,15 +3587,19 @@
       else if (doorCycle >= 10.6 && doorCycle < 12.0) openAmt = 1 - smoothstep(10.6, 12.0, doorCycle);
       doorLeft.position.x = baseDoorLX - openAmt * 0.82;
       doorRight.position.x = baseDoorRX + openAmt * 0.82;
-      doorSpillMat.opacity = 0.24 + openAmt * 0.24;
+      doorSpillMat.opacity = 0.24 + openAmt * 0.24 + w.rain * 0.08 + w.snow * 0.06;
       doorSpill.scale.set(1.0 + openAmt * 0.14, 1.0 + openAmt * 0.22, 1);
 
-      // 5. Subtle warm fluorescent sign breathing & occasional faint nostalgia flicker
+      // 5. Subtle warm fluorescent sign breathing (warmer sanctuary glow in rain/snow!)
+      const cozyBoost = 1.0 + w.rain * 0.26 + w.cloudy * 0.10 + w.snow * 0.16;
       const breath = 0.96 + 0.04 * Math.sin(t * 0.7);
       const flick = (Math.sin(t * 1.9) > 0.992 && Math.sin(t * 27.0) > 0.3) ? 0.84 : 1.0;
-      fasciaSignMatMain.emissiveIntensity = 0.44 * breath;
-      bladeMat.emissiveIntensity = 0.40 * breath * flick;
-      storeLightMain.intensity = 1.35 * (0.98 + 0.02 * Math.sin(t * 1.3));
+      fasciaSignMatMain.emissiveIntensity = 0.44 * breath * cozyBoost;
+      bladeMat.emissiveIntensity = 0.40 * breath * flick * cozyBoost;
+      storeLightMain.intensity = 1.35 * cozyBoost * (0.98 + 0.02 * Math.sin(t * 1.3));
+      storeLightSpill.intensity = 0.72 * cozyBoost;
+      cornerLampLight.intensity = 0.62 * (1.0 + w.rain * 0.35 + w.snow * 0.15);
+      alleyLight.intensity = 0.48 * (1.0 + w.rain * 0.28 + w.snow * 0.12);
 
       // 6. Cold mist slowly sinking around beverage chiller & ice cream chest
       mistPuffs.forEach(m => {
@@ -3218,7 +3622,8 @@
         l.material.color.setHex(i === activeIdx ? colors[i] : dim[i]);
       });
 
-      // 9. Gentle humid dusk floating dust motes
+      // 9. Gentle humid dusk floating dust motes (subdued during rain/snow)
+      moteMat.opacity = 0.45 * (w.clear + w.cloudy * 0.45);
       const mArr = moteGeo.attributes.position.array;
       for (let i = 0; i < moteCount; i++) {
         const mt = moteMeta[i];
@@ -3229,9 +3634,10 @@
       moteGeo.attributes.position.needsUpdate = true;
     }
 
+    let lockedTime = null;
     function animate() {
       requestAnimationFrame(animate);
-      const t = clock.getElapsedTime();
+      const t = lockedTime !== null ? lockedTime : clock.getElapsedTime();
       updateAnimations(t);
       controls.update();
       renderer.render(scene, camera);
@@ -3248,6 +3654,7 @@
     // Expose a minimal debug hook purely for headless visual inspection (zero UI impact)
     window.__diorama = {
       scene, camera, controls,
+      getWeather() { return { ...currentWeather }; },
       setView(px, py, pz, tx, ty, tz) {
         camera.position.set(px, py, pz);
         controls.target.set(tx, ty, tz);
@@ -3255,6 +3662,7 @@
         renderer.render(scene, camera);
       },
       renderAt(sec) {
+        lockedTime = sec;
         updateAnimations(sec);
         controls.update();
         renderer.render(scene, camera);
